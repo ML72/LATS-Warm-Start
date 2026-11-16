@@ -6,7 +6,7 @@ LLM tree search such as LATS starts every task cold and discards its tree afterw
 
 **Offline, once per domain**
 
-1. **Collect trees.** Run cold LATS on source tasks. Each node is labelled from the tree alone: *success below*, or *dead* (subtree exhausted without success).
+1. **Collect trees.** Run cold LATS on source tasks. Each node is labelled from the tree alone: *success below*, or *dead* (all its children led to failure).
 2. **Synthesize lifting rules.** An LLM reads a description of the domain and writes candidate rules as Python. Rules that crash, vary between runs, hard-code task values or carry no information are dropped. The rules whose keys best predict held-out tree labels are kept and frozen.
 3. **Lift.** The rules turn a state into a relation graph: entities labelled by role, joined by relations. Its Weisfeiler-Lehman hash gives task-invariant keys on a chain from fine to coarse: `exact → wl2 → wl1 → wl0`.
 4. **Count.** The AST memory stores success and dead-end counts per key.
@@ -35,7 +35,10 @@ astsearch/
   metrics.py    success@budget, dead-end rate, paired tests, AUC
 experiments/    runnable scripts, see below
 tests/
-results/        all artifacts, gitignored: traces, plots, diagrams, reports, rules, LLM cache
+results/        all artifacts, gitignored
+  <run>/        one comparable set of results: traces, plots, rules, summary.json, audit.json
+  cache/        LLM responses, shared by all runs
+  reports/, diagrams/, data/, tasks_*.json
 ```
 
 ## Setup
@@ -51,15 +54,19 @@ cp .env.example .env        # then add your API endpoint and key
 Run from the repo root, with the virtual environment active.
 
 ```
-python -m experiments.exp1_game24                 # Game of 24: train memory, run conditions
-python -m experiments.exp2_countdown_transfer     # transfer to Countdown
-python -m experiments.synthesize_rules            # LLM writes results/rules/arithmetic.json
+python -m experiments.exp1_game24                 # hard Game of 24: train memory, run conditions
+python -m experiments.exp2_countdown_transfer     # 4-number Countdown, transfer from Game of 24
+python -m experiments.exp3_game24_tot             # Game of 24 split used by published results
+python -m experiments.exp4_countdown_large        # Countdown with 5-6 numbers
+python -m experiments.synthesize_rules            # LLM writes results/<run>/rules/arithmetic.json
 python -m experiments.exp1_game24 --conditions ast_llm ast_llm_propose
-python -m experiments.make_plots                  # results/summary.json, results/plots/
+python -m experiments.make_plots                  # summary.json and plots for a run
 python -m experiments.create_diagrams             # results/diagrams/
-python -m experiments.audit                       # stress tests at no API cost: results/audit.json
-python -m pytest tests
+python -m experiments.audit                       # tests each claim at no API cost: audit.json
+python -m pytest
 ```
+
+Scripts take `--run`, `--model`, `--seeds` and `--workers`. A run folder records its settings and refuses different ones, so use a new `--run` after changing the model, search config or prompts. `results/preliminary/` is the frozen record of the first experiments.
 
 Responses are cached in `results/cache/`, and finished trace files are skipped. `--offline` makes a cache miss an error instead of an API call. Spend is capped in `astsearch/llm.py`.
 
@@ -71,4 +78,4 @@ Responses are cached in `results/cache/`, and finished trace files are skipped. 
 
 ## Status
 
-The preliminary results in `results/reports/PRELIMINARY_REPORT.md` use the hand-written rules in `lifting/handwritten.py`, kept as a reference baseline. `results/reports/AUDIT.md` lists known problems with them, including a token cap that kept the LLM value function from being read, so those numbers need a rerun before they can be cited. LLM-written rules are implemented but have not yet been evaluated in full search runs.
+`results/reports/RERUN.md` has the current results, from one seed on `gemma-4-31B-it` across the four toy environments. Memory proposals raise success by about 20 points over cold search on three of the four, but a fixed rule on the same features matches them, and the memory prior has no measurable effect. LLM-written rules keep most of the gain. The numbers in `results/reports/PRELIMINARY_REPORT.md` predate the bug fixes and should not be cited; `results/reports/AUDIT.md` explains why.

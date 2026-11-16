@@ -53,9 +53,9 @@ class FakeWriter:
 def labelled_traces(n_tasks: int = 40) -> list[dict]:
     """Two-number states labelled as a search would label them; each trace mimics one task's tree."""
     pairs = list(itertools.combinations_with_replacement(range(1, 25), 2))
-    env = game24([1, 2, 3, 4])
     traces = []
     for i in range(n_tasks):
+        env = game24([1, 2, 3, 4 + i])
         nodes = []
         for j, pair in enumerate(pairs[i::n_tasks]):
             state = env.make_state(pair)
@@ -82,7 +82,7 @@ def test_validation_drops_each_kind_of_bad_rule():
 def test_selection_keeps_the_rule_that_predicts_labels():
     rules = run()
     assert "relation_reaches" in rules.selected
-    assert rules.heldout_auc > 0.95
+    assert rules.selection_auc > 0.95 and rules.heldout_auc > 0.95
 
 
 def test_writer_never_sees_oracle_information():

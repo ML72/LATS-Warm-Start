@@ -1,6 +1,7 @@
 """Non-LLM sources of extra actions per expansion. Each new source is one small class."""
 from __future__ import annotations
 
+import json
 import random
 from typing import Protocol
 
@@ -28,7 +29,8 @@ class RandomProposer:
         for action in env.legal_actions(state):
             fresh.setdefault(env.step(state, action), action)
         pool = [a for next_state, a in fresh.items() if next_state not in seen]
-        rng = random.Random(f"{self.seed}|{env.format_state(state)}")
+        # Keyed on the task too: otherwise one unlucky draw for a common state fails every task that reaches it.
+        rng = random.Random(f"{self.seed}|{json.dumps(env.task, sort_keys=True)}|{env.format_state(state)}")
         return rng.sample(pool, min(self.n, len(pool)))
 
 

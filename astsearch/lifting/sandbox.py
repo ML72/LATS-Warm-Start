@@ -1,6 +1,7 @@
 """Compile LLM-written rule code under an allow-list.
 
-Guards against accidents (I/O, stray imports, unbounded loops), not against a malicious author.
+Guards against accidents (I/O, stray imports, `while` loops), not against a malicious author. There is
+no time limit, so a very long `for` loop can still stall synthesis.
 """
 from __future__ import annotations
 

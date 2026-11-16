@@ -6,6 +6,8 @@ that number equals the target. Countdown also requires non-negative integer inte
 """
 from __future__ import annotations
 
+import csv
+import io
 import itertools
 import random
 import re
@@ -36,12 +38,10 @@ Numbers: {state}
 Propose {k} different promising next steps, one per line, in the same format. Write only the steps.""",
     value="""You are judging positions in a number puzzle. {rules}
 For each numbered position below, judge whether the remaining numbers can still reach exactly {target}.
-Answer with one line per position in the form "<index>: sure", "<index>: likely" or "<index>: impossible".
-Do simple mental checks (e.g. with two numbers, try every operation).
+Work through the positions in order, briefly. With two numbers, try every operation. Say "sure" only if you found an exact solution.
+Then end your reply with the line VERDICTS, followed by one line per position in the form "<index>: sure", "<index>: likely" or "<index>: impossible".
 
-{items}
-
-Answers:""",
+{items}""",
     value_item="Numbers: {state}",
     reflect="""You are solving a number puzzle. {rules}
 Starting numbers: {start}
@@ -227,7 +227,7 @@ def _solvable(state: Numbers, target: Fraction, integer_only: bool) -> bool:
 
 
 def count_solutions(env: ArithmeticEnv, state: Numbers) -> int:
-    """Number of distinct terminal-success action sequences, a difficulty proxy."""
+    """Number of terminal-success action sequences, a difficulty proxy. Equal numbers count as separate moves."""
     if env.is_terminal(state):
         return int(env.is_success(state))
     return sum(count_solutions(env, env.step(state, a)) for a in env.legal_actions(state))
@@ -247,6 +247,12 @@ def make_game24_tasks(n: int, seed: int, max_solutions: int) -> list[dict]:
     return pool[:n]
 
 
+def tot_tasks(csv_text: str, first_rank: int = 901, last_rank: int = 1000) -> list[dict]:
+    """Puzzles from the Tree of Thoughts dataset. Ranks 901-1000 are the split used by published results."""
+    rows = csv.DictReader(io.StringIO(csv_text))
+    return [game24(map(int, row["Puzzles"].split())).task for row in rows if first_rank <= int(row["Rank"]) <= last_rank]
+
+
 def make_countdown_tasks(n: int, seed: int, n_numbers: int, target_range: tuple[int, int],
                          max_solutions: int) -> list[dict]:
     """Sample solvable integer-only tasks with a random target."""
@@ -262,4 +268,28 @@ def make_countdown_tasks(n: int, seed: int, n_numbers: int, target_range: tuple[
         if k <= max_solutions:
             seen.add((tuple(numbers), target))
             tasks.append({**env.task, "n_solutions": k})
+    return tasks
+
+
+def solvable_first_move_share(env: ArithmeticEnv, state: Numbers) -> float:
+    children = {env.step(state, a) for a in env.legal_actions(state)}
+    return sum(env.solvable(c) for c in children) / len(children)
+
+
+def make_large_countdown_tasks(n: int, seed: int, sizes: tuple[int, ...] = (5, 6),
+                               target_range: tuple[int, int] = (100, 999), max_share: float = 0.25) -> list[dict]:
+    """Hard tasks with more numbers. Counting solutions is too slow at this size, so hardness is the share of
+    first moves that keep the task solvable."""
+    rng, tasks, seen = random.Random(seed), [], set()
+    while len(tasks) < n:
+        numbers = sorted(rng.randint(1, 13) for _ in range(sizes[len(tasks) % len(sizes)]))
+        target = rng.randint(*target_range)
+        env = countdown(numbers, target)
+        state = env.initial_state()
+        if (tuple(numbers), target) in seen or not env.solvable(state):
+            continue
+        share = solvable_first_move_share(env, state)
+        if share <= max_share:
+            seen.add((tuple(numbers), target))
+            tasks.append({**env.task, "solvable_first_move_share": round(share, 3)})
     return tasks

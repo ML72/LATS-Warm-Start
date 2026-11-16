@@ -1,7 +1,7 @@
 """Abstract Search Tree (AST) memory: cross-task statistics over lifted search states.
 
 Build: every labelled node of every past tree is lifted to a key per level, counting
-    pos = nodes with a success below them,  neg = nodes whose subtree was exhausted without success.
+    pos = nodes with a success below them,  neg = nodes whose children all led to failure.
 Query: hierarchical Beta smoothing from coarse to fine. Each level that has seen the key refines
     the coarser estimate:  m <- (pos + kappa * m) / (pos + neg + kappa).
 The finest matched level sets the pseudo-visits n0 = min(pseudo_scale * (pos + neg), max_pseudo).

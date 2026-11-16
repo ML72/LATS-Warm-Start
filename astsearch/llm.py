@@ -14,18 +14,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import InternalServerError, OpenAI
 
 from .paths import LLM_CACHE, ROOT
 
-DEFAULT_MODEL = "google/gemma-4-12B-it"
+DEFAULT_MODEL = "google/gemma-4-31B-it"
+COMPLETION_WINDOW = "balanced"      # same model and sampling as "asap", at about a third of the input price
 
-# USD per 1M (input, output) tokens, used only for the spend cap. Deliberately high: the provider
-# publishes no Gemma price. Unknown models fall back to an even higher estimate.
-PRICES = {DEFAULT_MODEL: (0.20, 0.60)}
-FALLBACK_PRICE = (1.00, 4.00)
-BUDGET_CHECK_EVERY = 100
+# USD per 1M (input, output) tokens at that window, from docs.sailresearch.com/pricing, ignoring the
+# cached-input discount. Used only for the spend cap.
+PRICES = {"google/gemma-4-12B-it": (0.10, 2.00), "google/gemma-4-31B-it": (0.12, 0.60)}
+FALLBACK_PRICE = (1.00, 4.00)       # models with no entry above
+LEGACY_PRICE = (0.20, 0.60)         # rows from before models were recorded, at their original estimate
+BUDGET_CHECK_EVERY = 25
 REQUEST_TIMEOUT_S = 300     # long enough for a full rule-writing response at ~30 tokens/s
+MAX_FAILED_CALLS = 25       # more failures than this in one process means an outage, not a bad prompt
 
 
 class BudgetExceeded(RuntimeError):
@@ -59,7 +62,7 @@ class _Cache:
 
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, timeout=60, check_same_thread=False)
         self._conn.execute("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)")
         self._lock = threading.Lock()
 
@@ -73,13 +76,13 @@ class _Cache:
             self._conn.execute("INSERT OR REPLACE INTO kv VALUES (?, ?)", (k, json.dumps(v)))
             self._conn.commit()
 
-    def tokens_by_model(self) -> list[tuple[str, int, int]]:
-        """(model, prompt tokens, completion tokens). Rows without a model predate per-model tracking."""
+    def tokens_by_model(self) -> list[tuple[str | None, int, int]]:
+        """(model, prompt tokens, completion tokens). A model of None marks rows from before models were recorded."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT json_extract(v,'$.model'), SUM(json_extract(v,'$.pt')), SUM(json_extract(v,'$.ct')) "
                 "FROM kv GROUP BY 1").fetchall()
-        return [(model or DEFAULT_MODEL, pt or 0, ct or 0) for model, pt, ct in rows]
+        return [(model, pt or 0, ct or 0) for model, pt, ct in rows]
 
 
 @dataclass
@@ -96,22 +99,26 @@ class LLMClient:
         self._cache = _Cache(Path(self.cache_path))
         self._lock = threading.Lock()
         self._in_flight: dict[str, threading.Lock] = {}
-        self._calls_since_check = 0
+        self._calls_since_check = BUDGET_CHECK_EVERY    # so the first paid call checks
+        self._over_budget = False
+        self.failed_calls = 0
 
     def spent_usd(self) -> float:
         total = 0.0
         for model, pt, ct in self._cache.tokens_by_model():
-            price_in, price_out = PRICES.get(model, FALLBACK_PRICE)
+            price_in, price_out = LEGACY_PRICE if model is None else PRICES.get(model, FALLBACK_PRICE)
             total += (pt * price_in + ct * price_out) / 1e6
         return total
 
     def _check_budget(self) -> None:
         with self._lock:
             self._calls_since_check += 1
-            if self._calls_since_check < BUDGET_CHECK_EVERY:
-                return
-            self._calls_since_check = 0
-        if self.spent_usd() > self.spend_cap_usd:
+            due = self._calls_since_check >= BUDGET_CHECK_EVERY
+            if due:
+                self._calls_since_check = 0
+        if due and self.spent_usd() > self.spend_cap_usd:
+            self._over_budget = True        # stays set, so other workers stop at their next paid call
+        if self._over_budget:
             raise BudgetExceeded(f"Spend cap ${self.spend_cap_usd} reached")
 
     def chat(self, messages: list[dict], *, temperature: float = 0.7, max_tokens: int = 256,
@@ -131,12 +138,26 @@ class LLMClient:
                 raise CacheMiss(f"offline mode: no cached response for {key[:12]}")
 
             self._check_budget()
-            response = self._client.chat.completions.create(model=self.model, messages=messages,
-                                                            temperature=temperature, max_tokens=max_tokens)
+            try:
+                response = self._client.chat.completions.create(
+                    model=self.model, messages=messages, temperature=temperature, max_tokens=max_tokens,
+                    extra_body={"metadata": {"completion_window": COMPLETION_WINDOW}})
+            except InternalServerError:
+                return self._record_failure(key)
             text = response.choices[0].message.content or ""
             pt, ct = response.usage.prompt_tokens, response.usage.completion_tokens
             self._cache.put(key, {"text": text, "pt": pt, "ct": ct, "model": self.model})
             return text, self._record(Usage(1, 0, pt, ct))
+
+    def _record_failure(self, key: str) -> tuple[str, Usage]:
+        """A few prompts fail on every retry. Losing one reply must not lose a whole run, so it counts as an empty
+        reply, cached so that replays match. Callers see that as no verdict, and runs report how many there were."""
+        with self._lock:
+            self.failed_calls += 1
+            if self.failed_calls > MAX_FAILED_CALLS:
+                raise
+        self._cache.put(key, {"text": "", "pt": 0, "ct": 0, "model": self.model, "failed": True})
+        return "", self._record(Usage(1, 0))
 
     def _record(self, usage: Usage) -> Usage:
         with self._lock:
@@ -148,6 +169,7 @@ class NullLLM:
     """Answers nothing, so LATS runs on its proposers and default values alone. Used for zero-token controls."""
 
     usage = Usage()
+    failed_calls = 0
 
     def chat(self, messages: list[dict], **_) -> tuple[str, Usage]:
         return "", Usage(1, 1)

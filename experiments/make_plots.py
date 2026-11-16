@@ -1,7 +1,9 @@
-"""Produce all report numbers (results/summary.json) and plots (results/plots/) from stored traces.
+"""Produce a run's numbers (results/{run}/summary.json) and plots (results/{run}/plots/) from stored traces.
 
-Usage:  python -m experiments.make_plots
+Usage:  python -m experiments.make_plots [--run main]
 """
+import argparse
+import functools
 import glob
 import json
 
@@ -10,15 +12,15 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.stats import binomtest
 
-from astsearch.experiment import load_traces
+from astsearch.experiment import load_traces, write_atomic
 from astsearch.lifting import WLLifter, load_rules
 from astsearch.memory.ast_memory import ASTMemory
-from astsearch.metrics import auc, node_scores, paired_sign_test, success_at_budget, summarize
-from astsearch.paths import PLOTS, RESULTS, TRACES
+from astsearch.metrics import auc, holm, node_scores, paired_effect, success_at_budget, summarize
+from astsearch.paths import DEFAULT_RUN, Run
 
 BUDGETS = np.arange(1, 31)
+RUN = Run()
 # Fixed categorical order (validated reference palette), assigned per entity, never cycled.
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
@@ -30,8 +32,9 @@ plt.rcParams.update({
 })
 
 
+@functools.lru_cache(maxsize=None)
 def seeds(prefix: str) -> list[list[dict]]:
-    return [load_traces([p]) for p in sorted(glob.glob(f"{TRACES}/{prefix}_s*.jsonl"))]
+    return [load_traces([p]) for p in sorted(glob.glob(f"{RUN.traces}/{prefix}_s*.jsonl"))]
 
 
 def pooled(prefix: str) -> list[dict]:
@@ -55,7 +58,7 @@ def anytime_plot(conds: dict[str, str], title: str, fname: str) -> None:
     ax.set_title(title, loc="left", fontsize=11, color=INK)
     ax.legend(loc="lower right", fontsize=8)  # the lower right is empty in every anytime plot
     fig.tight_layout()
-    fig.savefig(PLOTS / fname)
+    fig.savefig(RUN.plots / fname)
     plt.close(fig)
 
 
@@ -78,7 +81,7 @@ def bar_panel(conds: dict[str, str], title: str, fname: str) -> dict:
             ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
     fig.suptitle(title, x=0.01, ha="left", fontsize=11)
     fig.tight_layout()
-    fig.savefig(PLOTS / fname)
+    fig.savefig(RUN.plots / fname)
     plt.close(fig)
     return stats
 
@@ -94,7 +97,7 @@ def roc_stats(train_prefix: str, test_prefix: str) -> tuple[dict, dict]:
     """How well the LLM value and the AST memory score separate solvable from dead-end nodes.
     Returns (AUC summary, ROC curves on memory-covered nodes)."""
     lifter = WLLifter(load_rules("handwritten", "arithmetic"))
-    mem = ASTMemory.from_traces(load_traces([TRACES / f"{train_prefix}.jsonl"]), lifter)
+    mem = ASTMemory.from_traces(load_traces([RUN.traces / f"{train_prefix}.jsonl"]), lifter)
     ns = node_scores(pooled(test_prefix), mem)
     cov = ns["covered"] == 1
     y = ns["y"]
@@ -123,24 +126,24 @@ def roc_figure(panels: list[tuple[str, dict]], title: str, fname: str) -> None:
     axes[0].set_ylabel("True positive rate")
     fig.suptitle(title, x=0.01, ha="left", fontsize=11)
     fig.tight_layout()
-    fig.savefig(PLOTS / fname)
+    fig.savefig(RUN.plots / fname)
     plt.close(fig)
 
 
-def paired(conds: dict[str, str], ref: str) -> dict:
-    out = {}
-    ref_runs = seeds(conds[ref])
-    for label, prefix in conds.items():
-        if label == ref or not seeds(prefix):
-            continue
-        per_seed = [paired_sign_test(a, b) for a, b in zip(seeds(prefix), ref_runs)]
-        w, l = sum(x["wins"] for x in per_seed), sum(x["losses"] for x in per_seed)
-        out[label] = {"wins": w, "losses": l, "p": binomtest(w, w + l, 0.5).pvalue if w + l else 1.0}
-    return out
+def paired(conds: dict[str, str], ref: str, budget: int = 30) -> dict:
+    """Task-level effect of each condition against `ref`, Holm-corrected within this comparison."""
+    rows = {label: paired_effect(seeds(prefix), seeds(conds[ref]), budget) for label, prefix in conds.items()
+            if label != ref and seeds(prefix) and seeds(conds[ref])}
+    holm(rows)
+    return rows
 
 
 def main():
-    PLOTS.mkdir(parents=True, exist_ok=True)
+    global RUN
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", default=DEFAULT_RUN)
+    RUN = Run(parser.parse_args().run)
+    RUN.plots.mkdir(parents=True, exist_ok=True)
     summary = {}
     # Colours follow the entity: cold = slot 2 (orange), AST = slot 1 (blue) in every figure.
     g24 = {"AST prior (ours)": "game24_test_ast", "LATS (cold)": "game24_test_cold",
@@ -154,7 +157,8 @@ def main():
     summary["game24"] = bar_panel(g24, "Game of 24 (held-out tasks, 2 seeds pooled)", "game24_bars.png")
     summary["game24_ablations"] = bar_panel(g24_abl, "Game of 24 memory ablations (2 seeds pooled)",
                                             "game24_ablation_bars.png")
-    summary["game24_paired_vs_cold"] = paired({**g24, **g24_abl}, "LATS (cold)")
+    summary["game24_paired_vs_cold"] = paired({**g24, **{k: v for k, v in g24_abl.items() if v not in g24.values()}},
+                                              "LATS (cold)")
 
     cd = {"AST prior from Game24": "countdown_test_ast_from_game24", "LATS (cold)": "countdown_test_cold",
           "Traj. RAG from Game24": "countdown_test_rag_from_game24",
@@ -175,13 +179,15 @@ def main():
              "Countdown\n(memory from Game of 24)"),
             ("countdown_value_auc_in_domain", "countdown_train_cold_s0", "countdown_test_cold",
              "Countdown\n(in-domain memory)")]:
+        if not (RUN.traces / f"{train}.jsonl").exists() or not seeds(test):
+            continue
         summary[key], curves = roc_stats(train, test)
         roc_panels.append((panel_title, curves))
-    roc_figure(roc_panels, "Separating solvable from dead-end nodes (oracle labels, held-out search trees)",
-               "dead_end_roc.png")
+    if roc_panels:
+        roc_figure(roc_panels, "Separating solvable from dead-end nodes (oracle labels, held-out search trees)",
+                   "dead_end_roc.png")
 
-    with open(RESULTS / "summary.json", "w") as f:
-        json.dump(summary, f, indent=1, default=float)
+    write_atomic(RUN.summary, json.dumps(summary, indent=1, default=float))
     print(json.dumps(summary, indent=1, default=lambda x: round(float(x), 4)))
 
 

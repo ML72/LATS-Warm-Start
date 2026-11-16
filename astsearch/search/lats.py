@@ -8,6 +8,8 @@ One iteration is one LLM expansion:
   5. Backprop    the leaf value is propagated to the root.
   6. Reflection  a terminal failure yields a one-line lesson for later proposals in the same task.
 
+A state already in the tree is not searched again: with cached sampling it would return the same proposals.
+
 Warm start: a `WarmStart` gives a new child a score m and pseudo-visits n0, which enter PUCT as
     Q(c) = (w + n0 * m) / (n + n0),   U(c) = c_puct * P(c) * sqrt(sum_n) / (1 + n + n0)
 and the prior mixes m with the LLM value. Without a warm start this is plain cold-start LATS.
@@ -39,7 +41,7 @@ class LATSConfig:
     max_reflections: int = 3
     temperature: float = 0.7
     prior_mix: float = 0.5        # lambda: weight of the memory score in the geometric prior
-    value_tokens_per_state: int = 20    # too low for a model that reasons first: its verdicts get cut off
+    value_tokens_per_state: int = 300   # room to reason: about 100 are used, and 20 cuts every verdict off
 
 
 @dataclass
@@ -100,6 +102,7 @@ class LATS:
         self.usage, self.reflections, self.nodes = Usage(), [], []
         self.expansions, self.solved_at, self.solution = 0, None, []
         root = self._new_node(env.initial_state())
+        self.seen = {root.state: root}
         while self.expansions < self.cfg.max_expansions and self.solved_at is None:
             leaf = self._select(root)
             if leaf is None:    # the whole tree is exhausted
@@ -122,7 +125,7 @@ class LATS:
             best = self._expand(node)
             if best is None or self.solved_at is not None:
                 return
-            if best.terminal or not self.cfg.rollout or self.expansions >= self.cfg.max_expansions:
+            if best.exhausted or not self.cfg.rollout or self.expansions >= self.cfg.max_expansions:
                 self._backprop(best, float(best.success) if best.terminal else best.llm_value)
                 if best.terminal and not best.success:
                     self._reflect(best)
@@ -170,7 +173,10 @@ class LATS:
             if c.terminal:
                 c.success = self.env.is_success(c.state)
                 c.llm_value, c.exhausted = float(c.success), True
+            elif c.state in self.seen:
+                c.llm_value, c.exhausted = self.seen[c.state].llm_value or 0.0, True
             else:
+                self.seen[c.state] = c
                 open_children.append(c)
         if open_children:
             text = self._call(prompts.value_prompt(self.env, [c.state for c in open_children]),

@@ -2,10 +2,11 @@
 
     write     the LLM sees the domain description and sample states, and writes rule functions
     validate  drop rules that crash, vary between runs, hard-code task values or carry no information
-    score     greedily keep the rules whose keys best predict held-out tree labels
+    score     greedily keep the rules whose keys best predict tree labels on a selection split
     freeze    the result is saved, so lifting needs no further LLM calls
 
-Only tree-derived labels are used here, never the oracle.
+Only tree-derived labels are used here, never the oracle. Source tasks split three ways: statistics are
+fit on one part, rules are chosen on another, and the reported AUC comes from a third that nothing saw.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ import numpy as np
 
 from ..envs import make_env
 from ..envs.base import Environment
-from ..metrics import auc
+from ..metrics import auc, task_id
 from .lifter import WLLifter
 from .rules import RuleSet
 from .sandbox import compile_source
@@ -63,7 +64,8 @@ class SynthesisConfig:
     n_rules: int = 12           # candidates requested per draft
     max_selected: int = 6
     min_gain: float = 0.002     # held-out AUC gain required to add a rule
-    holdout: float = 0.3        # share of source tasks reserved for scoring
+    select_share: float = 0.25  # source tasks used to choose rules
+    test_share: float = 0.25    # source tasks used only for the reported AUC
     max_samples: int = 300      # states used for validation
     max_labels: int = 12        # more distinct outputs than this means concrete values leaked into labels
     max_tokens: int = 4000
@@ -85,13 +87,14 @@ class SynthesizedRules:
     model: str
     source: str
     selected: list[str]
-    heldout_auc: float
+    selection_auc: float        # what selection optimised, so optimistic
+    heldout_auc: float          # on tasks unseen by selection
     report: dict[str, str]
 
     def rule_set(self) -> RuleSet:
         functions = compile_source(self.source)
         kept = {name: _never_raises(functions[name]) for name in self.selected}
-        return RuleSet(entities=functions["entities"], progress=functions["progress"],
+        return RuleSet(entities=_never_raises(functions["entities"], []), progress=_never_raises(functions["progress"], 0),
                        roles={k: v for k, v in kept.items() if k.startswith("role_")},
                        relations={k: v for k, v in kept.items() if k.startswith("relation_")}, directed=True)
 
@@ -104,13 +107,13 @@ class SynthesizedRules:
         return cls(**json.loads(path.read_text(encoding="utf-8")))
 
 
-def _never_raises(rule):
+def _never_raises(rule, default=None):
     """Validation samples cannot cover every state, so a rule that fails later simply does not fire."""
     def safe(*args):
         try:
             return rule(*args)
         except Exception:
-            return None
+            return default
     return safe
 
 
@@ -124,11 +127,17 @@ def labelled_nodes(traces: list[dict]) -> list[LabelledNode]:
     return nodes
 
 
-def split_traces(traces: list[dict], holdout: float, seed: int) -> tuple[list[dict], list[dict]]:
-    shuffled = list(traces)
-    random.Random(seed).shuffle(shuffled)
-    n_heldout = int(len(shuffled) * holdout)
-    return shuffled[n_heldout:], shuffled[:n_heldout]
+def split_traces(traces: list[dict], config: SynthesisConfig) -> tuple[list[dict], list[dict], list[dict]]:
+    """Fit, selection and test traces, split by task so that seeds of one task stay together."""
+    tasks = sorted({task_id(t["task"]) for t in traces})
+    random.Random(config.seed).shuffle(tasks)
+    n_select, n_test = int(len(tasks) * config.select_share), int(len(tasks) * config.test_share)
+    select, test = set(tasks[:n_select]), set(tasks[n_select:n_select + n_test])
+    parts: tuple[list, list, list] = ([], [], [])
+    for t in traces:
+        key = task_id(t["task"])
+        parts[1 if key in select else 2 if key in test else 0].append(t)
+    return parts
 
 
 def _sample_states(nodes: list[LabelledNode], n: int, seed: int) -> list[tuple]:
@@ -266,11 +275,15 @@ def select_rules(rules: RuleSet, fit: list[LabelledNode], heldout: list[Labelled
 
 
 def _process_draft(source: str, domain: str, model: str, samples: list[tuple], goal_values: set,
-                   fit: list[LabelledNode], heldout: list[LabelledNode], config: SynthesisConfig) -> SynthesizedRules:
+                   fit: list[LabelledNode], select: list[LabelledNode], test: list[LabelledNode],
+                   config: SynthesisConfig) -> SynthesizedRules:
     functions = compile_source(source)
     missing = {"entities", "progress"} - set(functions)
     if missing:
         raise ValueError(f"draft does not define {sorted(missing)}")
+    for name in ("entities", "progress"):
+        if _hardcoded_values(source, name, goal_values):
+            raise ValueError(f"{name} hard-codes task values")
     for state, goal in samples:     # the schema rules must always work; only role_/relation_ rules are optional
         functions["entities"](state, goal)
         int(functions["progress"](state, goal))
@@ -280,18 +293,18 @@ def _process_draft(source: str, domain: str, model: str, samples: list[tuple], g
     candidates = RuleSet(functions["entities"], functions["progress"],
                          {n: _never_raises(functions[n]) for n in passed if n.startswith("role_")},
                          {n: _never_raises(functions[n]) for n in passed if n.startswith("relation_")}, directed=True)
-    selected, score, gains = select_rules(candidates, fit, heldout, config)
+    selected, score, gains = select_rules(candidates, fit, select, config)
     report = {name: f"dropped: {reason}" for name, reason in verdicts.items() if reason}
-    report.update({name: "dropped: no held-out gain" for name in passed if name not in selected})
-    report.update({name: f"kept: held-out AUC +{gain:.3f}" for name, gain in gains.items()})
-    return SynthesizedRules(domain, model, source, selected, score, report)
+    report.update({name: "dropped: no selection gain" for name in passed if name not in selected})
+    report.update({name: f"kept: selection AUC +{gain:.3f}" for name, gain in gains.items()})
+    return SynthesizedRules(domain, model, source, selected, score, heldout_auc(_subset(candidates, selected), fit, test),
+                            report)
 
 
 def synthesize_rules(llm, traces: list[dict], config: SynthesisConfig = SynthesisConfig()) -> SynthesizedRules:
     """Run the whole pipeline on tree-labelled traces from one domain."""
     env = make_env(traces[0]["task"])
-    fit_traces, heldout_traces = split_traces(traces, config.holdout, config.seed)
-    fit, heldout = labelled_nodes(fit_traces), labelled_nodes(heldout_traces)
+    fit, select, test = (labelled_nodes(part) for part in split_traces(traces, config))
     samples = _sample_states(fit, config.max_samples, config.seed)
     goal_values = {v for trace in traces for v in _flatten(make_env(trace["task"]).goal)}
     prompt = writer_prompt(type(env).describe_domain(), samples, config.n_rules)
@@ -301,10 +314,10 @@ def synthesize_rules(llm, traces: list[dict], config: SynthesisConfig = Synthesi
         text, _ = llm.chat([{"role": "user", "content": prompt}], temperature=config.temperature,
                            max_tokens=config.max_tokens, sample_key=f"rules{config.seed}.{draft}")
         try:
-            results.append(_process_draft(extract_code(text), env.domain, llm.model, samples, goal_values, fit,
-                                          heldout, config))
+            results.append(_process_draft(extract_code(text), env.domain, llm.model, samples, goal_values, fit, select,
+                                          test, config))
         except Exception as error:      # the whole draft is unusable; other drafts may not be
             failures.append(f"draft {draft}: {type(error).__name__}: {error}")
     if not results:
         raise ValueError(f"no usable draft: {failures}")
-    return max(results, key=lambda result: result.heldout_auc)
+    return max(results, key=lambda result: result.selection_auc)

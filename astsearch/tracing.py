@@ -2,8 +2,9 @@
 
 Tree-derived labels, available to the memory:
   success_below   a success terminal exists in this node's subtree
-  verified_dead   the subtree was exhausted with no success, as observed by this search only:
-                  proposals are a subset of the legal actions, so this label can be wrong
+  verified_dead   every child led to failure, as observed by this search only: proposals are a subset
+                  of the legal actions, so this label can be wrong. A node with no usable proposals
+                  has no evidence either way and gets no label.
 Evaluation-only label, never read by the memory:
   oracle_solvable
 """
@@ -23,15 +24,22 @@ def _success_below(nodes: list[Node]) -> dict[int, bool]:
     return out
 
 
+def _verified_dead(nodes: list[Node]) -> dict[int, bool]:
+    dead = {}
+    for n in sorted(nodes, key=lambda n: -len(n.path())):   # deepest first
+        dead[n.id] = not n.success if n.terminal else bool(n.children) and all(dead[c.id] for c in n.children)
+    return dead
+
+
 def result_to_dict(result: SearchResult, env: Environment) -> dict:
-    below = _success_below(result.nodes)
+    below, dead = _success_below(result.nodes), _verified_dead(result.nodes)
     nodes = [{
         "id": n.id, "parent": n.parent.id if n.parent else None, "action": n.action, "source": n.source,
         "state": env.format_state(n.state), "depth": len(n.path()) - 1,
         "terminal": n.terminal, "success": n.success, "expanded": n.expanded,
         "expand_order": n.expand_order, "llm_value": n.llm_value, "prior": round(n.prior, 4),
         "n": n.n, "q": round(n.q, 4), "n0": n.n0, "mem": asdict(n.mem) if n.mem else None,
-        "success_below": below[n.id], "verified_dead": n.exhausted and not below[n.id],
+        "success_below": below[n.id], "verified_dead": dead[n.id],
         "oracle_solvable": env.solvable(n.state),
     } for n in result.nodes]
     return {

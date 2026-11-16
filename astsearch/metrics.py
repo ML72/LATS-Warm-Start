@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 import numpy as np
-from scipy.stats import binomtest
+from scipy.stats import rankdata
 
 from .envs import make_env
 from .search.prompts import DEFAULT_VALUE
@@ -48,13 +48,33 @@ def summarize(traces: list[dict]) -> dict:
     }
 
 
-def paired_sign_test(a: list[dict], b: list[dict]) -> dict:
-    """Exact McNemar test on per-task success (a vs b on the same tasks, same seed)."""
-    other = {task_id(t["task"]): t["solved"] for t in b}
-    wins = sum(1 for t in a if t["solved"] and not other[task_id(t["task"])])
-    losses = sum(1 for t in a if not t["solved"] and other[task_id(t["task"])])
-    p = binomtest(wins, wins + losses, 0.5).pvalue if wins + losses else 1.0
-    return {"wins": wins, "losses": losses, "p": p}
+def per_task_success(runs: list[list[dict]], budget: int) -> dict[str, float]:
+    """Task -> share of seeds solved within the budget, so that the task is the unit of analysis."""
+    outcomes: dict[str, list[bool]] = {}
+    for traces in runs:
+        for t in traces:
+            outcomes.setdefault(task_id(t["task"]), []).append(t["solved"] and t["expansions_to_solve"] <= budget)
+    return {k: float(np.mean(v)) for k, v in outcomes.items()}
+
+
+def paired_effect(a: list[list[dict]], b: list[list[dict]], budget: int, n_resamples: int = 10000, seed: int = 0) -> dict:
+    """Mean per-task success difference a - b, with a bootstrap CI and a sign-flip permutation p-value."""
+    success_a, success_b = per_task_success(a, budget), per_task_success(b, budget)
+    diff = np.array([success_a[k] - success_b[k] for k in sorted(success_a)])
+    rng = np.random.default_rng(seed)
+    boot = rng.choice(diff, (n_resamples, len(diff))).mean(1)
+    flips = rng.choice([-1.0, 1.0], (n_resamples, len(diff)))
+    p = float((np.abs((flips * diff).mean(1)) >= abs(diff.mean()) - 1e-12).mean())
+    return {"effect": float(diff.mean()), "ci95": [float(x) for x in np.percentile(boot, [2.5, 97.5])],
+            "p": max(p, 1 / n_resamples)}
+
+
+def holm(rows: dict[str, dict]) -> None:
+    """Add a Holm-corrected `p_holm` to each row of {name: {"p": ...}}."""
+    running = 0.0
+    for i, key in enumerate(sorted(rows, key=lambda k: rows[k]["p"])):
+        running = max(running, min(1.0, rows[key]["p"] * (len(rows) - i)))
+        rows[key]["p_holm"] = running
 
 
 def node_scores(traces: list[dict], memory) -> dict[str, np.ndarray]:
@@ -76,8 +96,7 @@ def node_scores(traces: list[dict], memory) -> dict[str, np.ndarray]:
 
 def auc(y: np.ndarray, s: np.ndarray) -> float:
     """ROC-AUC via the Mann-Whitney statistic (ties count 1/2)."""
-    pos, neg = s[y == 1], s[y == 0]
-    if len(pos) == 0 or len(neg) == 0:
+    n_pos, n_neg = int((y == 1).sum()), int((y == 0).sum())
+    if not n_pos or not n_neg:
         return float("nan")
-    wins = (pos[:, None] > neg[None, :]).sum() + 0.5 * (pos[:, None] == neg[None, :]).sum()
-    return float(wins / (len(pos) * len(neg)))
+    return float((rankdata(s)[y == 1].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))

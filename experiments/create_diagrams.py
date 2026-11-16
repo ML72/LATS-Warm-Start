@@ -29,10 +29,10 @@ from astsearch.experiment import load_traces
 from astsearch.lifting import WLLifter, load_rules
 from astsearch.memory.ast_memory import ASTMemory
 from astsearch.paths import DIAGRAMS as OUT
-from astsearch.paths import TRACES
+from astsearch.paths import Run
 
 LIFTER = WLLifter(load_rules("handwritten", "arithmetic"))
-MEMORY_TRACES = TRACES / "game24_train_cold_s0.jsonl"
+MEMORY_TRACES = Run("preliminary").traces / "game24_train_cold_s0.jsonl"
 WIDTH = 5.5  # ICLR \textwidth in inches
 
 # Entity colours match make_plots.py: memory = slot 1 (blue), LLM = slot 2 (orange), then slot 3.
