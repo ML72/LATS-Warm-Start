@@ -1,13 +1,15 @@
-"""Hand-written arithmetic rules. A reference baseline only: the method uses LLM-written rules (synthesis.py).
+"""Hand-written lifting rules. A reference baseline only: the method uses LLM-written rules (synthesis.py).
 
-These produced every number in the preliminary report. `closes` is effectively a one-step lookahead:
-on a two-number state it decides solvability exactly.
+Arithmetic: these produced every number in the preliminary report. `closes` is effectively a one-step lookahead:
+on a two-number state it decides solvability exactly. Blocksworld: `ready` is the analogous one-move lookahead.
 """
 from __future__ import annotations
 
 from fractions import Fraction
+from functools import lru_cache
 
 from ..envs.arithmetic import OPS, apply_op
+from ..envs.blocksworld import in_place, support
 from .rules import RuleSet
 
 
@@ -55,4 +57,41 @@ ARITHMETIC_RULES = RuleSet(
     relations={"closes": closes, "mkdiv": makes_divisor, "eq": equal},
 )
 
-HANDWRITTEN = {"arithmetic": ARITHMETIC_RULES}
+
+
+@lru_cache(maxsize=200_000)
+def _blocks(stacks, goal_stacks) -> tuple[dict, dict, dict, frozenset]:
+    goal_below = support(goal_stacks)
+    return support(stacks), goal_below, in_place(stacks, goal_below), frozenset(s[-1] for s in stacks)
+
+
+def _facts(state, goal: dict):
+    """(below, goal_below, in place, clear blocks), computed once per state rather than once per rule call."""
+    return _blocks(state.stacks, tuple(map(tuple, goal["stacks"])))     # env.goal lists the stacks in canonical order
+
+
+def home(x: str, state, goal: dict) -> bool:
+    return _facts(state, goal)[2][x]
+
+
+def ready(x: str, state, goal: dict) -> bool:
+    """Misplaced, clear, and its goal spot is free and final: one move puts it in place."""
+    _, goal_below, placed, clear = _facts(state, goal)
+    target = goal_below[x]
+    return not placed[x] and x in clear and (target is None or (target in clear and placed[target]))
+
+
+BLOCKSWORLD_RULES = RuleSet(
+    entities=lambda state, goal: [b for s in state.stacks for b in s],
+    progress=lambda state, goal: state.moves_left,
+    roles={"home": home, "ready": ready,
+           "clear": lambda x, state, goal: x in _facts(state, goal)[3],
+           "table": lambda x, state, goal: _facts(state, goal)[0][x] is None,
+           "goal_table": lambda x, state, goal: _facts(state, goal)[1][x] is None},
+    relations={"on": lambda x, y, state, goal: _facts(state, goal)[0][x] == y,
+               "goal_on": lambda x, y, state, goal: _facts(state, goal)[1][x] == y},
+    directed=True,
+)
+
+HANDWRITTEN = {"arithmetic": ARITHMETIC_RULES, "blocksworld": BLOCKSWORLD_RULES}
+LOOKAHEAD = {"arithmetic": ("closes", "mkdiv"), "blocksworld": ("ready",)}

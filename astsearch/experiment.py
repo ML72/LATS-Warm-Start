@@ -13,12 +13,13 @@ from typing import Callable
 from tqdm import tqdm
 
 from .envs import ENVIRONMENTS, make_env
-from .lifting import LEVELS, WLLifter, load_rules
+from .lifting import LEVELS, LOCAL_LEVELS, WLLifter, load_rules
+from .lifting.handwritten import LOOKAHEAD as LOOKAHEAD_RULES
 from .llm import DEFAULT_MODEL, LLMClient
 from .memory.ast_memory import ASTConfig, ASTMemory
-from .memory.heuristic import RelationHeuristic
+from .memory.heuristic import HEURISTICS
 from .memory.traj_rag import TrajectoryRAG
-from .metrics import default_value_share
+from .metrics import default_value_share, task_id
 from .paths import DEFAULT_RUN, RESULTS, Run
 from .search.lats import LATS, LATSConfig
 from .search.proposers import MemoryProposer, RandomProposer
@@ -27,12 +28,14 @@ from .tracing import result_to_dict
 
 @dataclass(frozen=True)
 class Condition:
-    memory: str | None = None                       # None | "ast" | "heuristic" | "rag"
-    rules: str = "handwritten"                      # "handwritten" | "llm"
-    drop_rules: tuple[str, ...] = ()                # rules removed for an ablation
+    memory: str | None = None                       # None | "ast" | "heuristic" | "heuristic_ready" | "rag"
+    rules: str = "handwritten"                      # "handwritten" | "llm" | "llm_loc" (rules scored on local keys)
+    drop_rules: tuple[str, ...] = ()                # rules removed for an ablation; "lookahead" means the domain's
     levels: tuple[str, ...] = LEVELS                # abstraction chain, fine -> coarse
     use_negative: bool = True                       # False: drop dead-end statistics
-    prior: bool = True                              # False: memory proposes but stays out of PUCT
+    min_count: int = 3                              # labels a key needs to count as matched
+    min_support: float = 0.0                        # ... and at least this many per source task (0: off)
+    prior: bool = True                             # False: memory proposes but stays out of PUCT
     proposers: tuple[tuple[str, int], ...] = ()     # ("memory" | "random", actions per expansion)
     value_tokens: int | None = None                 # overrides LATSConfig.value_tokens_per_state
 
@@ -40,7 +43,7 @@ class Condition:
 MAX_DEFAULT_VALUE_SHARE = 0.2
 MEMORY_2 = (("memory", 2),)
 RANDOM_6 = (("random", 6), ("memory", 2))
-LOOKAHEAD = ("closes", "mkdiv")     # the hand-written relations that peek one operation ahead
+LOOKAHEAD = LOOKAHEAD_RULES["arithmetic"]     # the hand-written relations that peek one operation ahead
 
 CONDITIONS = {
     # Baselines
@@ -55,23 +58,39 @@ CONDITIONS = {
     "ast_wl0": Condition(memory="ast", levels=("wl0",)),
     "ast_propose": Condition(memory="ast", proposers=MEMORY_2),
     "ast_propose_only": Condition(memory="ast", prior=False, proposers=MEMORY_2),
-    "ast_nolook": Condition(memory="ast", drop_rules=LOOKAHEAD),
-    "ast_nolook_propose": Condition(memory="ast", drop_rules=LOOKAHEAD, proposers=MEMORY_2),
+    "ast_nolook": Condition(memory="ast", drop_rules=("lookahead",)),
+    "ast_nolook_propose": Condition(memory="ast", drop_rules=("lookahead",), proposers=MEMORY_2),
     # LLM-written rules
     "ast_llm": Condition(memory="ast", rules="llm"),
     "ast_llm_propose": Condition(memory="ast", rules="llm", proposers=MEMORY_2),
+    # Local keys: statistics per move in context, for states too large to recur whole
+    "ast_local": Condition(memory="ast", levels=LOCAL_LEVELS),
+    "ast_local_propose": Condition(memory="ast", levels=LOCAL_LEVELS, proposers=MEMORY_2),
+    "ast_llm_local_propose": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LEVELS, proposers=MEMORY_2),
+    # The chain stops at loc1, the level the rules were selected on: rules with no roles leave loc0 a constant key
+    "ast_llm_loc1_propose": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LEVELS[:-1], proposers=MEMORY_2),
+    # The bar for a key rises with the memory (3 labels at 300 source tasks). At a fixed bar, a larger memory admits
+    # more rare keys, whose proposals are mostly wrong: success fell when Blocksworld memories doubled.
+    "ast_local_propose_support": Condition(memory="ast", levels=LOCAL_LEVELS, proposers=MEMORY_2, min_support=0.01),
+    "ast_llm_loc1_propose_support": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LEVELS[:-1],
+                                              proposers=MEMORY_2, min_support=0.01),
     # Same features as the memory, no traces
     "heur_prior": Condition(memory="heuristic"),
     "heur_propose": Condition(memory="heuristic", proposers=MEMORY_2),
+    "heur_ready_propose": Condition(memory="heuristic_ready", proposers=MEMORY_2),
     # Zero-token controls, for use with NullLLM: random proposals replace the LLM's k = 5
     "random": Condition(proposers=(("random", 5),)),
     "random_ast": Condition(memory="ast", proposers=(("random", 5),)),
     "random_ast_propose": Condition(memory="ast", proposers=(("random", 5), ("memory", 2))),
     "random_heur_propose": Condition(memory="heuristic", proposers=(("random", 5), ("memory", 2))),
+    "random_llm_propose": Condition(memory="ast", rules="llm", proposers=(("random", 5), ("memory", 2))),
+    "random_local_propose": Condition(memory="ast", levels=LOCAL_LEVELS, proposers=(("random", 5), ("memory", 2))),
+    "random_llm_local_propose": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LEVELS,
+                                          proposers=(("random", 5), ("memory", 2))),
     # k = 6 covers every last move, which k = 5 can miss
     "random6_ast_propose": Condition(memory="ast", proposers=RANDOM_6),
     "random6_heur_propose": Condition(memory="heuristic", proposers=RANDOM_6),
-    "random6_nolook_propose": Condition(memory="ast", drop_rules=LOOKAHEAD, proposers=RANDOM_6),
+    "random6_nolook_propose": Condition(memory="ast", drop_rules=("lookahead",), proposers=RANDOM_6),
     "random6_llm_propose": Condition(memory="ast", rules="llm", proposers=RANDOM_6),
 }
 
@@ -86,8 +105,10 @@ def load_traces(paths: list) -> list[dict]:
 
 def without_tasks(traces: list[dict], tasks: list[dict]) -> list[dict]:
     """Drop traces of the given tasks, so that a memory cannot contain the test set."""
-    def identity(task: dict) -> tuple:
-        return tuple(sorted(task["numbers"])), task["target"]
+    def identity(task: dict) -> str:
+        if "numbers" in task:       # arithmetic: the same puzzle may carry different metadata in different splits
+            return task_id({"numbers": sorted(task["numbers"]), "target": task["target"]})
+        return task_id({k: v for k, v in task.items() if k in ("env", "init", "goal", "moves")})
 
     held_out = {identity(t) for t in tasks}
     return [t for t in traces if identity(t["task"]) not in held_out]
@@ -96,12 +117,18 @@ def without_tasks(traces: list[dict], tasks: list[dict]) -> list[dict]:
 def build_memory(condition: Condition, domain: str, traces: list[dict] | None, run: Run = Run()):
     if condition.memory in (None, "rag"):
         return None
-    rules = load_rules(condition.rules, domain, run).without(*condition.drop_rules)
+    drops = [name for rule in condition.drop_rules for name in (LOOKAHEAD_RULES[domain] if rule == "lookahead" else (rule,))]
+    rules = load_rules(condition.rules, domain, run).without(*drops)
     if condition.memory == "heuristic":
-        return RelationHeuristic(rules)
+        return HEURISTICS[domain](rules)
+    if condition.memory == "heuristic_ready":     # Blocksworld only: also credits blocks one move from their place
+        return HEURISTICS[domain](rules, ready_weight=0.5)
     if not traces:
         raise ValueError("an AST memory needs traces; without them this condition would silently run cold")
-    return ASTMemory.from_traces(traces, WLLifter(rules, condition.levels), ASTConfig(use_negative=condition.use_negative))
+    tasks = len({task_id(t["task"]) for t in traces})
+    min_count = max(condition.min_count, round(condition.min_support * tasks))
+    config = ASTConfig(use_negative=condition.use_negative, min_count=min_count)
+    return ASTMemory.from_traces(traces, WLLifter(rules, condition.levels), config)
 
 
 def build_proposers(condition: Condition, memory, seed: int) -> list:
@@ -149,7 +176,7 @@ def run_condition(name: str, tasks: list[dict], out_path: Path | None, llm, memo
 
 def run_grid(prefix: str, tasks: list[dict], specs: list[str], llm, run: Run, seeds: list[int],
              memories: dict[str, list[dict]] | None = None, default_memory: list[dict] | None = None,
-             workers: int = 32) -> None:
+             workers: int = 32, config: LATSConfig | None = None) -> None:
     """Run each "condition[:memory source]" spec for each seed, skipping trace files that already exist."""
     for seed in seeds:
         for spec in specs:
@@ -157,21 +184,51 @@ def run_grid(prefix: str, tasks: list[dict], specs: list[str], llm, run: Run, se
             out = run.traces / f"{prefix}_{condition}{f'_from_{source}' if source else ''}_s{seed}.jsonl"
             if not out.exists():
                 memory = memories[source] if source else default_memory
-                run_condition(condition, tasks, out, llm, memory, seed, workers, run=run)
+                run_condition(condition, tasks, out, llm, memory, seed, workers, config, run)
 
 
-def open_run(args: argparse.Namespace) -> tuple[LLMClient, Run]:
+LEGACY_PROMPT_ENVS = ("countdown", "game24")      # runs made before settings kept one prompt hash per environment
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def prompt_hashes() -> dict[str, str]:
+    return {name: _sha(repr(env.prompts)) for name, env in sorted(ENVIRONMENTS.items())}
+
+
+def _upgrade(prompts: str | dict) -> dict | None:
+    """Per-environment hashes from a settings file, or None if a legacy file's prompts have changed since."""
+    if isinstance(prompts, dict):
+        return prompts
+    legacy = _sha(repr(sorted((name, repr(ENVIRONMENTS[name].prompts)) for name in LEGACY_PROMPT_ENVS)))
+    return {name: prompt_hashes()[name] for name in LEGACY_PROMPT_ENVS} if prompts == legacy else None
+
+
+def open_run(args: argparse.Namespace, config: LATSConfig | None = None) -> tuple[LLMClient, Run]:
     """The client and results folder for a script. Finished trace files are skipped without being read, so a
-    folder must hold one set of settings: changing the model, search config or prompts needs a new --run."""
+    folder must hold one set of settings: changing the model, search config or prompts needs a new --run.
+    A newly registered environment only adds its prompt hash. `config` is the search config the script will use."""
     run = Run(args.run)
-    prompts = repr(sorted((name, repr(env.prompts)) for name, env in ENVIRONMENTS.items()))
-    settings = {"model": args.model, "search": asdict(LATSConfig()), "prompts": hashlib.sha256(prompts.encode()).hexdigest()}
+    settings = {"model": args.model, "search": asdict(config or LATSConfig()), "prompts": prompt_hashes()}
     path = run.root / "settings.json"
-    if not path.exists():
+    stored = json.loads(path.read_text()) if path.exists() else None
+    if stored is not None:
+        known = _upgrade(stored["prompts"])
+        same = known is not None and all(settings["prompts"].get(name) == h for name, h in known.items())
+        if not same or {k: v for k, v in stored.items() if k != "prompts"} != {k: v for k, v in settings.items() if k != "prompts"}:
+            raise SystemExit(f"{path} records different settings. Use a new --run, or delete it if that is intended.")
+    if stored != settings:
         write_atomic(path, json.dumps(settings, indent=1))
-    elif json.loads(path.read_text()) != settings:
-        raise SystemExit(f"{path} records different settings. Use a new --run, or delete it if that is intended.")
-    return LLMClient(model=args.model, offline=args.offline), run
+    cap = getattr(args, "spend_cap", LLMClient.spend_cap_usd)
+    return LLMClient(model=args.model, offline=args.offline, spend_cap_usd=cap), run
+
+
+def stored_config(run: Run) -> LATSConfig | None:
+    """The search config a run folder records, for scripts that only read its traces."""
+    path = run.root / "settings.json"
+    return LATSConfig(**json.loads(path.read_text())["search"]) if path.exists() else None
 
 
 def load_split(name: str, make_pool: Callable[[], list[dict]], n_train: int) -> tuple[list[dict], list[dict]]:
@@ -191,4 +248,6 @@ def experiment_parser(description: str) -> argparse.ArgumentParser:
     parser.add_argument("--workers", type=int, default=32)
     parser.add_argument("--run", default=DEFAULT_RUN, help="folder under results/ holding this set of results")
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
+    parser.add_argument("--spend-cap", type=float, default=LLMClient.spend_cap_usd,
+                        help="stop when tracked spend over the whole cache passes this many USD")
     return parser

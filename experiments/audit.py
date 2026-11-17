@@ -53,7 +53,7 @@ class Data:
 
     @functools.lru_cache(maxsize=None)
     def runs(self, suite: str, condition: str) -> list[list[dict]]:
-        return [load_traces([p]) for p in sorted(self.run.traces.glob(f"{suite}_test_{condition}_s*.jsonl"))]
+        return [load_traces([p]) for p in self.run.seed_traces(f"{suite}_test_{condition}")]
 
     def pooled(self, suite: str, condition: str) -> list[dict]:
         return [t for seed in self.runs(suite, condition) for t in seed]

@@ -2,6 +2,7 @@
 
 Build: every labelled node of every past tree is lifted to a key per level, counting
     pos = nodes with a success below them,  neg = nodes whose children all led to failure.
+Keys come from a Lifter; local levels also need the state each node was reached from.
 Query: hierarchical Beta smoothing from coarse to fine. Each level that has seen the key refines
     the coarser estimate:  m <- (pos + kappa * m) / (pos + neg + kappa).
 The finest matched level sets the pseudo-visits n0 = min(pseudo_scale * (pos + neg), max_pseudo).
@@ -65,20 +66,22 @@ class ASTMemory:
             if not (pos or (neg and self.cfg.use_negative)):
                 continue
             state = env.parse_state(n["state"])
+            parent = None if n["parent"] is None else env.parse_state(by_id[n["parent"]]["state"])
             for level in self.lifter.levels:
-                self.stats[self.lifter.key(state, env, level)][0 if pos else 1] += 1
-            if n["parent"] is not None:
-                parent = env.parse_state(by_id[n["parent"]]["state"])
+                key = self.lifter.key(state, env, level, parent)
+                if key is not None:     # local keys need a parent
+                    self.stats[key][0 if pos else 1] += 1
+            if parent is not None:
                 for level in self.lifter.levels:
-                    if level != "exact":
+                    if level != "exact" and not level.startswith("loc"):
                         self.edges[(self.lifter.key(parent, env, level), self.lifter.key(state, env, level))] += 1
 
-    def lookup(self, state, env: Environment) -> Hit | None:
+    def lookup(self, state, env: Environment, parent=None) -> Hit | None:
         c = self.cfg
         m, finest = c.a / (c.a + c.b), None
         for level in reversed(self.lifter.levels):      # coarse -> fine
-            key = self.lifter.key(state, env, level)
-            if key not in self.stats:
+            key = self.lifter.key(state, env, level, parent)
+            if key is None or key not in self.stats:
                 continue
             pos, neg = self.stats[key]
             if pos + neg < c.min_count:

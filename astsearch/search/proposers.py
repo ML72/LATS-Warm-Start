@@ -49,7 +49,7 @@ class MemoryProposer:
             next_state = env.step(state, action)
             if next_state in seen or next_state in scored:
                 continue
-            hit = self.memory.lookup(next_state, env)
+            hit = self.memory.lookup(next_state, env, parent=state)
             if hit is not None and not hit.dead:
                 scored[next_state] = (hit.m, action)
         best = sorted(scored.values(), key=lambda item: -item[0])[: self.n]

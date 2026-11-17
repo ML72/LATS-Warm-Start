@@ -27,8 +27,8 @@ from .proposers import Proposer
 
 
 class WarmStart(Protocol):
-    def lookup(self, state, env: Environment) -> Any:
-        """An object with `.m` in [0, 1] and `.n0`, or None if nothing is known."""
+    def lookup(self, state, env: Environment, parent=None) -> Any:
+        """An object with `.m` in [0, 1] and `.n0`, or None if nothing is known. `parent` is the state it came from."""
 
 
 @dataclass
@@ -189,7 +189,7 @@ class LATS:
     def _apply_memory(self, children: list[Node]) -> None:
         for c in children:
             if self.warm is not None and not c.terminal:
-                c.mem = self.warm.lookup(c.state, self.env)
+                c.mem = self.warm.lookup(c.state, self.env, parent=c.parent.state)
                 if c.mem is not None:
                     c.n0, c.w0 = c.mem.n0, c.mem.n0 * c.mem.m
         lam, eps = self.cfg.prior_mix, 1e-3

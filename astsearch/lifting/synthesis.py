@@ -71,6 +71,7 @@ class SynthesisConfig:
     max_tokens: int = 4000
     temperature: float = 0.7
     seed: int = 0
+    score_level: str = SCORE_LEVEL     # the key level rules are scored with; "loc1" for large states
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class LabelledNode:
     state: Any
     env: Environment
     success: bool
+    parent: Any = None      # the state it was reached from, which local keys need
 
 
 @dataclass
@@ -120,10 +122,11 @@ def _never_raises(rule, default=None):
 def labelled_nodes(traces: list[dict]) -> list[LabelledNode]:
     nodes = []
     for trace in traces:
-        env = make_env(trace["task"])
+        env, by_id = make_env(trace["task"]), {n["id"]: n for n in trace["nodes"]}
         for n in trace["nodes"]:
             if not n["terminal"] and (n["success_below"] or n["verified_dead"]):
-                nodes.append(LabelledNode(env.parse_state(n["state"]), env, n["success_below"]))
+                parent = None if n["parent"] is None else env.parse_state(by_id[n["parent"]]["state"])
+                nodes.append(LabelledNode(env.parse_state(n["state"]), env, n["success_below"], parent))
     return nodes
 
 
@@ -226,20 +229,22 @@ def validate(source: str, samples: list[tuple], goal_values: set, config: Synthe
     return verdicts
 
 
-def heldout_auc(rules: RuleSet, fit: list[LabelledNode], heldout: list[LabelledNode]) -> float:
+def heldout_auc(rules: RuleSet, fit: list[LabelledNode], heldout: list[LabelledNode], level: str = SCORE_LEVEL) -> float:
     """How well keys fit on `fit` rank `heldout` labels, averaged within each progress value.
 
     Pooling across progress values would reward a key for merely knowing how far along the episode is.
     """
-    lifter = WLLifter(rules, levels=(SCORE_LEVEL,))
+    lifter = WLLifter(rules, levels=(level,))
+    fit = [node for node in fit if lifter.key(node.state, node.env, level, node.parent) is not None]
+    heldout = [node for node in heldout if lifter.key(node.state, node.env, level, node.parent) is not None]
     counts: dict[str, list[int]] = {}
     for node in fit:
-        counts.setdefault(lifter.key(node.state, node.env, SCORE_LEVEL), [0, 0])[0 if node.success else 1] += 1
+        counts.setdefault(lifter.key(node.state, node.env, level, node.parent), [0, 0])[0 if node.success else 1] += 1
     base_rate = float(np.mean([node.success for node in fit]))
 
     groups: dict[int, list[tuple[bool, float]]] = {}
     for node in heldout:
-        pos, neg = counts.get(lifter.key(node.state, node.env, SCORE_LEVEL), (0, 0))
+        pos, neg = counts.get(lifter.key(node.state, node.env, level, node.parent), (0, 0))
         score = (pos + SMOOTHING * base_rate) / (pos + neg + SMOOTHING)
         groups.setdefault(rules.progress(node.state, node.env.goal), []).append((node.success, score))
 
@@ -261,9 +266,9 @@ def select_rules(rules: RuleSet, fit: list[LabelledNode], heldout: list[Labelled
                  config: SynthesisConfig) -> tuple[list[str], float, dict[str, float]]:
     """Greedy forward selection. Returns (chosen names, final AUC, AUC gain per chosen rule)."""
     candidates = list(rules.roles) + list(rules.relations)
-    chosen, best, gains = [], heldout_auc(_subset(rules, []), fit, heldout), {}
+    chosen, best, gains = [], heldout_auc(_subset(rules, []), fit, heldout, config.score_level), {}
     while candidates and len(chosen) < config.max_selected:
-        scores = {name: heldout_auc(_subset(rules, chosen + [name]), fit, heldout) for name in candidates}
+        scores = {name: heldout_auc(_subset(rules, chosen + [name]), fit, heldout, config.score_level) for name in candidates}
         name = max(scores, key=scores.get)
         if scores[name] < best + config.min_gain:
             break
@@ -297,8 +302,8 @@ def _process_draft(source: str, domain: str, model: str, samples: list[tuple], g
     report = {name: f"dropped: {reason}" for name, reason in verdicts.items() if reason}
     report.update({name: "dropped: no selection gain" for name in passed if name not in selected})
     report.update({name: f"kept: selection AUC +{gain:.3f}" for name, gain in gains.items()})
-    return SynthesizedRules(domain, model, source, selected, score, heldout_auc(_subset(candidates, selected), fit, test),
-                            report)
+    return SynthesizedRules(domain, model, source, selected, score,
+                            heldout_auc(_subset(candidates, selected), fit, test, config.score_level), report)
 
 
 def synthesize_rules(llm, traces: list[dict], config: SynthesisConfig = SynthesisConfig()) -> SynthesizedRules:

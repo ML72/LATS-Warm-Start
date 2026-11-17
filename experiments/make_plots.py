@@ -4,7 +4,6 @@ Usage:  python -m experiments.make_plots [--run main]
 """
 import argparse
 import functools
-import glob
 import json
 
 import matplotlib
@@ -34,7 +33,7 @@ plt.rcParams.update({
 
 @functools.lru_cache(maxsize=None)
 def seeds(prefix: str) -> list[list[dict]]:
-    return [load_traces([p]) for p in sorted(glob.glob(f"{RUN.traces}/{prefix}_s*.jsonl"))]
+    return [load_traces([p]) for p in RUN.seed_traces(prefix)]
 
 
 def pooled(prefix: str) -> list[dict]:

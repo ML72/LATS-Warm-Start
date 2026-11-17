@@ -7,6 +7,7 @@ from astsearch.envs.arithmetic import countdown, game24, make_large_countdown_ta
 from astsearch.experiment import CONDITIONS, build_memory, open_run, run_condition, without_tasks, write_atomic
 from astsearch.lifting.synthesis import SynthesisConfig, split_traces
 from astsearch.llm import NullLLM
+from astsearch.paths import Run
 from astsearch.search.lats import LATS, LATSConfig
 from astsearch.search.prompts import DEFAULT_VALUE, VALUE_MAP, parse_values
 from astsearch.search.proposers import RandomProposer
@@ -136,6 +137,15 @@ def test_a_run_folder_refuses_mixed_settings(tmp_path, monkeypatch):
     open_run(Namespace(run="x", model="model-a", offline=True))
     with pytest.raises(SystemExit):
         open_run(Namespace(run="x", model="model-b", offline=True))
+
+
+def test_seed_traces_skip_conditions_that_extend_the_name(tmp_path, monkeypatch):
+    monkeypatch.setattr("astsearch.paths.RESULTS", tmp_path)
+    run = Run("x")
+    run.traces.mkdir(parents=True)
+    for stem in ("s_test_a_s0", "s_test_a_s1", "s_test_a_support_s0", "s_test_ab_s0"):
+        (run.traces / f"{stem}.jsonl").touch()
+    assert [p.stem for p in run.seed_traces("s_test_a")] == ["s_test_a_s0", "s_test_a_s1"]
 
 
 def test_without_tasks_removes_test_puzzles_from_a_memory():
