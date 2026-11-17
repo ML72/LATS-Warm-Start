@@ -1,12 +1,12 @@
-"""Matched-feature baselines: the same features as the memory, scored by a fixed rule with no traces.
+"""Fixed rules on the memory's features: the same hand-written relations, scored by a formula instead of statistics.
 
-If the memory cannot beat these, its gains come from the features and not from what it learned.
+If the memory cannot beat these, its gains come from the features and not from what it learned from search trees.
 """
 from __future__ import annotations
 
 from ..envs.base import Environment
 from ..lifting.rules import RuleSet
-from .ast_memory import ASTConfig, Hit
+from ..memory.ast_memory import ASTConfig, Hit
 
 
 class RelationHeuristic:
@@ -54,4 +54,4 @@ class GoalCountHeuristic:
         return Hit(round(score, 4), self.cfg.max_pseudo, "heuristic", len(objects) - away, away, False)
 
 
-HEURISTICS = {"arithmetic": RelationHeuristic, "blocksworld": GoalCountHeuristic}
+FIXED_RULES = {"arithmetic": RelationHeuristic, "blocksworld": GoalCountHeuristic}

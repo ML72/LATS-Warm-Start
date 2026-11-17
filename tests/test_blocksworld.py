@@ -4,12 +4,19 @@ import string
 
 import pytest
 
+from astsearch.baselines.fixed_rules import GoalCountHeuristic
+from astsearch.conditions import Condition, build_memory
 from astsearch.envs import make_env
 from astsearch.envs.blocksworld import (Blocksworld, BWState, Move, all_moves, apply_move, canonical, make_blocksworld_tasks,
                                         optimal_moves, parse_move, random_stacks)
-from astsearch.lifting import WLLifter
+from astsearch.lifting import LOCAL_LEVELS, WLLifter
 from astsearch.lifting.handwritten import BLOCKSWORLD_RULES
-from astsearch.memory.heuristic import GoalCountHeuristic
+from astsearch.lifting.lifter import changed_vertices
+from astsearch.memory.ast_memory import ASTMemory, Hit
+from astsearch.memory.tiebreak import TieBreak
+from astsearch.paths import Run
+
+RUN = Run("unused")     # hand-written rules need no run folder
 
 
 def task(init, goal, moves) -> Blocksworld:
@@ -96,9 +103,6 @@ def test_goal_count_rule_flags_too_few_moves_and_ranks_progress():
 
 
 # Local keys: a move in context, which recurs across tasks even when whole states never do.
-from astsearch.lifting import LOCAL_LEVELS  # noqa: E402
-from astsearch.lifting.lifter import changed_vertices  # noqa: E402
-from astsearch.memory.ast_memory import ASTMemory  # noqa: E402
 
 
 def test_a_move_changes_the_block_and_both_supports():
@@ -144,12 +148,32 @@ def test_local_memory_needs_the_parent_and_transfers_across_tasks():
 
 
 def test_min_support_raises_the_bar_per_distinct_source_task():
-    from astsearch.experiment import Condition, build_memory
     big = task([["Q", "R"], ["S"], ["T", "U"], ["V"]], [["Q"], ["S", "R"], ["T", "U"], ["V"]], 1)
     start = big.initial_state()
     child = big.step(start, Move("R", "S"))
     condition = Condition(memory="ast", levels=LOCAL_LEVELS, min_support=4.0)       # one source task: 4 labels
-    assert build_memory(Condition(memory="ast", levels=LOCAL_LEVELS), "blocksworld", [_move_trace(3)])         .lookup(child, big, parent=start) is not None
-    assert build_memory(condition, "blocksworld", [_move_trace(3)]).lookup(child, big, parent=start) is None
+    default = Condition(memory="ast", levels=LOCAL_LEVELS)
+    assert build_memory(default, "blocksworld", [_move_trace(3)], RUN).lookup(child, big, parent=start) is not None
+    assert build_memory(condition, "blocksworld", [_move_trace(3)], RUN).lookup(child, big, parent=start) is None
     # A second trace of the same task adds labels but no source task.
-    assert build_memory(condition, "blocksworld", [_move_trace(3)] * 2).lookup(child, big, parent=start) is not None
+    assert build_memory(condition, "blocksworld", [_move_trace(3)] * 2, RUN).lookup(child, big, parent=start) is not None
+
+
+def test_the_memory_breaks_ties_but_never_overrides_the_heuristic():
+    memory = ASTMemory.from_traces([_move_trace(3)], WLLifter(BLOCKSWORLD_RULES, LOCAL_LEVELS))
+    big = task([["Q", "R"], ["S"], ["T", "U"], ["V"]], [["Q"], ["S", "R"], ["T", "U"], ["V"]], 1)
+    start = big.initial_state()
+    known, other = big.step(start, Move("R", "S")), big.step(start, Move("U", "V"))   # the memory has seen only R onto S
+
+    class Scores:
+        def __init__(self, m_other: float, dead: bool = False):
+            self.m_other, self.dead = m_other, dead
+
+        def lookup(self, state, env, parent=None):
+            return Hit(self.m_other if state == other else 0.5, 4.0, "stub", 0, 0, self.dead)
+
+    tied = TieBreak(Scores(m_other=0.5), memory)
+    assert tied.lookup(known, big, parent=start).m > tied.lookup(other, big, parent=start).m
+    ranked = TieBreak(Scores(m_other=0.51), memory)
+    assert ranked.lookup(other, big, parent=start).m > ranked.lookup(known, big, parent=start).m
+    assert TieBreak(Scores(m_other=0.5, dead=True), memory).lookup(known, big, parent=start).dead

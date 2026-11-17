@@ -6,10 +6,14 @@ from .rules import RuleSet
 from .synthesis import SynthesizedRules
 
 
-def load_rules(kind: str, domain: str, run: Run = Run()) -> RuleSet:
+def load_rules(kind: str, domain: str, run: Run | None = None) -> RuleSet:
+    """"handwritten" rules come with the code; "llm" reads {domain}.json from the run's rules, "llm_loc" {domain}_loc.json
+    (rules scored on local keys)."""
     if kind == "handwritten":
         return HANDWRITTEN[domain]
-    if kind.startswith("llm"):     # "llm" reads {domain}.json; "llm_loc" reads {domain}_loc.json
+    if kind.startswith("llm"):
+        if run is None:
+            raise ValueError("LLM-written rules belong to a run folder; pass the run")
         path = run.rules / f"{domain}{kind[3:]}.json"
         if not path.exists():
             raise FileNotFoundError(f"{path} not found; run `python -m experiments.synthesize_rules` first")

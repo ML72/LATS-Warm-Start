@@ -1,7 +1,8 @@
-"""Hand-written lifting rules. A reference baseline only: the method uses LLM-written rules (synthesis.py).
+"""Hand-written lifting rules: the reference that LLM-written rules (synthesis.py) are compared against.
 
-Arithmetic: these produced every number in the preliminary report. `closes` is effectively a one-step lookahead:
-on a two-number state it decides solvability exactly. Blocksworld: `ready` is the analogous one-move lookahead.
+Arithmetic: numbers are described relative to the target. `closes` is a one-step lookahead: on a two-number state it
+decides solvability exactly. Blocksworld: blocks are described relative to their goal positions; `ready` is the
+analogous one-move lookahead. LOOKAHEAD lists these rules, for the ablation that drops them.
 """
 from __future__ import annotations
 
@@ -56,7 +57,6 @@ ARITHMETIC_RULES = RuleSet(
     roles={"role": number_role},
     relations={"closes": closes, "mkdiv": makes_divisor, "eq": equal},
 )
-
 
 
 @lru_cache(maxsize=200_000)

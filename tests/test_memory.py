@@ -1,8 +1,8 @@
+from astsearch.baselines.fixed_rules import RelationHeuristic
 from astsearch.envs.arithmetic import countdown, game24
 from astsearch.lifting import WLLifter
 from astsearch.lifting.handwritten import ARITHMETIC_RULES
 from astsearch.memory.ast_memory import ASTConfig, ASTMemory
-from astsearch.memory.heuristic import RelationHeuristic
 
 
 def trace(env, state_text: str, success: bool, copies: int) -> dict:

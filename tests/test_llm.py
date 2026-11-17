@@ -62,12 +62,12 @@ def test_spend_is_priced_per_model(client, monkeypatch):
 
 
 def test_rows_from_before_models_were_recorded_keep_their_old_price(client):
-    client._cache.put("legacy", {"text": "", "pt": 1_000_000, "ct": 1_000_000})
+    client._cache.put_first("legacy", {"text": "", "pt": 1_000_000, "ct": 1_000_000})
     assert client.spent_usd() == pytest.approx(0.80)
 
 
 def test_spend_cap_is_a_hard_stop_from_the_first_paid_call(client):
-    client._cache.put("past", {"text": "", "pt": 1_000_000, "ct": 0, "model": "m"})
+    client._cache.put_first("past", {"text": "", "pt": 1_000_000, "ct": 0, "model": "m"})
     client.spend_cap_usd = 0.5
     for sample_key in ("a", "b"):
         with pytest.raises(BudgetExceeded):
@@ -104,3 +104,20 @@ def test_requests_ask_for_the_cheaper_window(client):
     client._client.chat.completions.create = lambda **kw: (seen.update(kw), original(**kw))[1]
     client.chat(MESSAGES)
     assert seen["extra_body"] == {"metadata": {"completion_window": "balanced"}}
+
+
+
+def test_a_reply_another_process_stored_first_wins(client, tmp_path):
+    """Another process answers the same prompt between this one's cache check and its write: both pay, but both
+    report and replay the first reply."""
+    other = LLMClient(model="m", cache_path=tmp_path / "cache.sqlite", offline=True)
+    put_first = client._cache.put_first
+
+    def race(key, reply):
+        other._cache.put_first(key, {"text": "first", "pt": 3, "ct": 4, "model": "m"})
+        return put_first(key, reply)
+
+    client._cache.put_first = race
+    text, usage = client.chat(MESSAGES)
+    assert text == "first" and (usage.prompt_tokens, usage.completion_tokens) == (3, 4)
+    assert other.chat(MESSAGES)[0] == "first"

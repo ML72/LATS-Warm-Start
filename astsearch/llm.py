@@ -71,10 +71,14 @@ class _Cache:
             row = self._conn.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def put(self, k: str, v: dict) -> None:
+    def put_first(self, k: str, v: dict) -> dict:
+        """Store `v` unless a reply is already stored, and return the stored one. When two processes ask the same
+        prompt at once, both pay, but the first reply wins in every process, so all of them can be replayed."""
         with self._lock:
-            self._conn.execute("INSERT OR REPLACE INTO kv VALUES (?, ?)", (k, json.dumps(v)))
+            self._conn.execute("INSERT OR IGNORE INTO kv VALUES (?, ?)", (k, json.dumps(v)))
             self._conn.commit()
+            row = self._conn.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
+        return json.loads(row[0])
 
     def tokens_by_model(self) -> list[tuple[str | None, int, int]]:
         """(model, prompt tokens, completion tokens). A model of None marks rows from before models were recorded."""
@@ -128,8 +132,7 @@ class LLMClient:
         payload = dict(model=self.model, messages=messages, temperature=temperature,
                        max_tokens=max_tokens, sample_key=sample_key)
         key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-        # Single flight: without this, concurrent identical prompts each get their own sample and the
-        # cache keeps only the last, so the losing run can no longer be replayed.
+        # Single flight within a process; across processes, the first stored reply wins (_Cache.put_first).
         with self._in_flight.setdefault(key, threading.Lock()):
             hit = self._cache.get(key)
             if hit is not None:
@@ -144,10 +147,10 @@ class LLMClient:
                     extra_body={"metadata": {"completion_window": COMPLETION_WINDOW}})
             except InternalServerError:
                 return self._record_failure(key)
-            text = response.choices[0].message.content or ""
-            pt, ct = response.usage.prompt_tokens, response.usage.completion_tokens
-            self._cache.put(key, {"text": text, "pt": pt, "ct": ct, "model": self.model})
-            return text, self._record(Usage(1, 0, pt, ct))
+            reply = {"text": response.choices[0].message.content or "", "pt": response.usage.prompt_tokens,
+                     "ct": response.usage.completion_tokens, "model": self.model}
+            stored = self._cache.put_first(key, reply)
+            return stored["text"], self._record(Usage(1, 0, stored["pt"], stored["ct"]))
 
     def _record_failure(self, key: str) -> tuple[str, Usage]:
         """A few prompts fail on every retry. Losing one reply must not lose a whole run, so it counts as an empty
@@ -156,8 +159,8 @@ class LLMClient:
             self.failed_calls += 1
             if self.failed_calls > MAX_FAILED_CALLS:
                 raise
-        self._cache.put(key, {"text": "", "pt": 0, "ct": 0, "model": self.model, "failed": True})
-        return "", self._record(Usage(1, 0))
+        stored = self._cache.put_first(key, {"text": "", "pt": 0, "ct": 0, "model": self.model, "failed": True})
+        return stored["text"], self._record(Usage(1, 0, stored["pt"], stored["ct"]))
 
     def _record(self, usage: Usage) -> Usage:
         with self._lock:

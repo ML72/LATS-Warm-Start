@@ -6,7 +6,6 @@ import json
 import numpy as np
 from scipy.stats import rankdata
 
-from .envs import make_env
 from .search.prompts import DEFAULT_VALUE
 
 
@@ -75,23 +74,6 @@ def holm(rows: dict[str, dict]) -> None:
     for i, key in enumerate(sorted(rows, key=lambda k: rows[k]["p"])):
         running = max(running, min(1.0, rows[key]["p"] * (len(rows) - i)))
         rows[key]["p_holm"] = running
-
-
-def node_scores(traces: list[dict], memory) -> dict[str, np.ndarray]:
-    """For every non-terminal, non-root node: oracle label, LLM value and memory score."""
-    y, llm, mem, covered, depth = [], [], [], [], []
-    for t in traces:
-        env = make_env(t["task"])
-        for n in t["nodes"]:
-            if n["parent"] is None or n["terminal"] or n["llm_value"] is None:
-                continue
-            hit = memory.lookup(env.parse_state(n["state"]), env)
-            y.append(n["oracle_solvable"])
-            llm.append(n["llm_value"])
-            mem.append(hit.m if hit else np.nan)
-            covered.append(hit is not None)
-            depth.append(n["depth"])
-    return {k: np.array(v, float) for k, v in dict(y=y, llm=llm, mem=mem, covered=covered, depth=depth).items()}
 
 
 def auc(y: np.ndarray, s: np.ndarray) -> float:

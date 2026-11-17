@@ -1,0 +1,142 @@
+"""Results of a run from its stored traces: success by budget, paired tests, and who proposed the winning moves. No
+API calls.
+
+    python -m experiments.analyze --run blocksworld
+
+Writes results/runs/<run>/analysis.json and prints one markdown table per suite. Effects are paired by task, with
+seeds averaged per task; p is a sign-flip permutation test, Holm-corrected over every comparison in the run.
+"""
+import argparse
+import functools
+import json
+import re
+from collections import Counter
+
+import numpy as np
+
+from astsearch.metrics import default_value_share, holm, paired_effect, success_at_budget, summarize
+from astsearch.paths import Run
+from astsearch.runner import load_traces, write_atomic
+
+from experiments.suites import SUITES
+
+BUDGETS = (5, 10, 20, 30)
+# Besides cold LATS, the comparisons a claim rests on: (condition, baseline), wherever both were run.
+COMPARISONS = [
+    ("ast_propose", "heur_propose"), ("ast_propose_from_game24", "heur_propose"), ("ast_local_propose", "heur_propose"),
+    ("ast_propose", "ast"), ("ast_llm_propose", "ast_propose"), ("ast_local_propose", "ast_propose"),
+    ("ast_local_propose", "autohd"), ("ast_llm_loc1_propose", "autohd"), ("ast_local_propose", "rag"),
+    ("ast_local_propose_support_from_more", "ast_local_propose_from_more"),
+    ("autohd_ast_local", "autohd"), ("autohd_ast_local_propose", "autohd_propose"),
+    ("autohd_ast_llm_loc1_propose", "autohd_propose"), ("heur_ast_local_propose", "heur_propose"),
+    # the same claims with a memory built from another suite's trees
+    ("ast_local_propose_from_game24", "heur_propose"), ("ast_local_propose_from_game24", "ast_propose_from_game24"),
+    ("ast_local_propose_from_game24", "autohd"), ("ast_llm_loc1_propose_from_game24", "autohd"),
+    ("heur_ast_local_propose_from_game24", "heur_propose"), ("autohd_ast_local_propose_from_game24", "autohd_propose"),
+]
+
+
+class Traces:
+    def __init__(self, run: Run):
+        self.run = run
+
+    def suites(self) -> list[str]:
+        return [name for name in SUITES if self.conditions(name)]
+
+    def conditions(self, suite: str) -> list[str]:
+        """Conditions run on a suite's test tasks, with any memory source: `ast_propose_from_game24`."""
+        prefix = f"{suite}_test_"
+        return sorted({re.sub(r"_s\d+$", "", p.stem)[len(prefix):] for p in self.run.traces.glob(f"{prefix}*_s*.jsonl")})
+
+    @functools.lru_cache(maxsize=None)
+    def seeds(self, suite: str, condition: str) -> tuple[list[dict], ...]:
+        return tuple(load_traces([p]) for p in self.run.seed_traces(f"{suite}_test_{condition}"))
+
+
+def success(seeds) -> dict:
+    curves = np.array([success_at_budget(traces, np.array(BUDGETS)) for traces in seeds])
+    return {f"@{b}": float(curves[:, i].mean()) for i, b in enumerate(BUDGETS)}
+
+
+def results(data: Traces) -> dict:
+    out = {}
+    for suite in data.suites():
+        out[suite] = {}
+        for condition in data.conditions(suite):
+            seeds = data.seeds(suite, condition)
+            pooled = [t for traces in seeds for t in traces]
+            stats = summarize(pooled)
+            out[suite][condition] = {"seeds": len(seeds), "tasks": len(seeds[0]), **success(seeds),
+                                     "tokens": stats["tokens"], "tokens_per_success": stats["tokens_per_success"],
+                                     "default_value_share": default_value_share(pooled)}
+    return out
+
+
+def significance(data: Traces) -> dict:
+    rows = {}
+    for suite in data.suites():
+        conditions = set(data.conditions(suite))
+        pairs = [(c, "cold") for c in sorted(conditions - {"cold"})] if "cold" in conditions else []
+        pairs += [pair for pair in COMPARISONS if set(pair) <= conditions]
+        for a, b in pairs:
+            for budget in BUDGETS:
+                rows[f"{suite}/{a} vs {b}@{budget}"] = paired_effect(list(data.seeds(suite, a)), list(data.seeds(suite, b)),
+                                                                     budget)
+    holm(rows)
+    return rows
+
+
+def attribution(data: Traces) -> dict:
+    """For solved tasks: moves on the winning path, and how many came from each proposer."""
+    out = {}
+    for suite in data.suites():
+        for condition in data.conditions(suite):
+            tally = Counter()
+            for t in (t for traces in data.seeds(suite, condition) for t in traces if t["solved"]):
+                by_id = {n["id"]: n for n in t["nodes"]}
+                node, sources = next(n for n in t["nodes"] if n["success"]), []
+                while node["parent"] is not None:
+                    sources.append(node["source"])
+                    node = by_id[node["parent"]]
+                tally["solved"] += 1
+                tally["moves"] += len(sources)
+                tally.update(f"moves_from_{s}" for s in sources)
+                tally["solved_with_a_non_llm_move"] += any(s != "llm" for s in sources)
+            if tally["solved_with_a_non_llm_move"]:
+                out.setdefault(suite, {})[condition] = dict(tally)
+    return out
+
+
+def markdown(analysis: dict, suite: str) -> str:
+    rows = [f"| Condition | Seeds | Solved within {' / '.join(map(str, BUDGETS))} expansions (%) | vs cold @30 | p (Holm) |",
+            "|---|---|---|---|---|"]
+    for condition, r in analysis["results"][suite].items():
+        test = analysis["significance"].get(f"{suite}/{condition} vs cold@30")
+        effect = f"{100 * test['effect']:+.1f} [{100 * test['ci95'][0]:+.0f}, {100 * test['ci95'][1]:+.0f}]" if test else ""
+        p = f"{test['p']:.3f} ({test['p_holm']:.3f})" if test else ""
+        rates = " / ".join(f"{100 * r[f'@{b}']:.1f}" for b in BUDGETS)
+        rows.append(f"| {condition} | {r['seeds']} | {rates} | {effect} | {p} |")
+    claims = [(a, b, analysis["significance"][f"{suite}/{a} vs {b}@30"]) for a, b in COMPARISONS
+              if f"{suite}/{a} vs {b}@30" in analysis["significance"]]
+    if claims:
+        rows += ["", "| Comparison | Effect @30 [95% CI] | p (Holm) |", "|---|---|---|"]
+        rows += [f"| {a} vs {b} | {100 * t['effect']:+.1f} [{100 * t['ci95'][0]:+.0f}, {100 * t['ci95'][1]:+.0f}] | "
+                 f"{t['p']:.3f} ({t['p_holm']:.3f}) |" for a, b, t in claims]
+    return "\n".join(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--run", required=True)
+    args = parser.parse_args()
+    data = Traces(Run(args.run))
+    analysis = {"budgets": BUDGETS, "results": results(data), "significance": significance(data),
+                "attribution": attribution(data)}
+    write_atomic(data.run.analysis, json.dumps(analysis, indent=1, default=float))
+    for suite in analysis["results"]:
+        print(f"\n## {suite}\n\n{markdown(analysis, suite)}")
+    print(f"\n{len(analysis['significance'])} comparisons, Holm-corrected together -> {data.run.analysis}")
+
+
+if __name__ == "__main__":
+    main()

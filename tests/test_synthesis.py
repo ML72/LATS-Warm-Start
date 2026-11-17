@@ -2,8 +2,9 @@ import itertools
 
 from astsearch.envs.arithmetic import game24
 from astsearch.lifting import WLLifter
-from astsearch.lifting.synthesis import SynthesisConfig, SynthesizedRules, extract_code, synthesize_rules
+from astsearch.lifting.synthesis import SynthesisConfig, SynthesizedRules, split_traces, synthesize_rules
 from astsearch.llm import Usage
+from astsearch.sandbox import extract_code
 
 CANDIDATES = """```python
 def entities(state, goal):
@@ -108,3 +109,11 @@ def test_a_rule_that_fails_on_an_unseen_state_does_not_fire():
 def test_extract_code_handles_fences_and_plain_text():
     assert extract_code("intro\n```python\nx = 1\n```\nbye") == "x = 1\n"
     assert extract_code("x = 1") == "x = 1"
+
+
+def test_synthesis_splits_by_task_so_seeds_stay_together():
+    traces = [{"task": game24([1, 2, 3, i]).task, "seed": seed} for i in range(1, 13) for seed in (0, 1)]
+    parts = split_traces(traces, SynthesisConfig())
+    assert all(parts) and sum(map(len, parts)) == len(traces)
+    tasks = [{tuple(t["task"]["numbers"]) for t in part} for part in parts]
+    assert not (tasks[0] & tasks[1] or tasks[0] & tasks[2] or tasks[1] & tasks[2])

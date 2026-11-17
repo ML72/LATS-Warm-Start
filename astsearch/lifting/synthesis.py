@@ -10,11 +10,9 @@ fit on one part, rules are chosen on another, and the reported AUC comes from a 
 """
 from __future__ import annotations
 
-import ast
 import itertools
 import json
 import random
-import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -24,13 +22,12 @@ import numpy as np
 from ..envs import make_env
 from ..envs.base import Environment
 from ..metrics import auc, task_id
+from ..sandbox import compile_source, extract_code, flatten, hardcoded_values
 from .lifter import WLLifter
 from .rules import RuleSet
-from .sandbox import compile_source
 
 SCORE_LEVEL = "wl1"
 SMOOTHING = 2.0                 # pseudo-observations of the base rate when scoring a key
-COMMON_CONSTANTS = {0, 1, 2}    # too generic to count as a hard-coded task value
 
 WRITER_PROMPT = """You are designing a state abstraction for a search agent.
 
@@ -156,41 +153,6 @@ def writer_prompt(domain: str, samples: list[tuple], n_rules: int, n_shown: int 
     return WRITER_PROMPT.format(domain=domain, samples=shown, n_rules=n_rules)
 
 
-def extract_code(text: str) -> str:
-    blocks = re.findall(r"```(?:python)?\s*\n(.*?)```", text, re.DOTALL)
-    return max(blocks, key=len) if blocks else text
-
-
-def _flatten(value) -> list:
-    if isinstance(value, dict):
-        return [v for item in value.values() for v in _flatten(item)]
-    if isinstance(value, (list, tuple, set)):
-        return [v for item in value for v in _flatten(item)]
-    return [value]
-
-
-def _hardcoded_values(source: str, rule: str, goal_values: set) -> set:
-    """Goal values appearing as literals in `rule` or in any helper or constant it uses."""
-    definitions = {}
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.FunctionDef):
-            definitions[node.name] = node
-        elif isinstance(node, ast.Assign):
-            definitions.update({t.id: node for t in node.targets if isinstance(t, ast.Name)})
-    seen, stack, constants = set(), [rule], set()
-    while stack:
-        name = stack.pop()
-        if name in seen or name not in definitions:
-            continue
-        seen.add(name)
-        for node in ast.walk(definitions[name]):
-            if isinstance(node, ast.Constant):
-                constants.add(node.value)
-            elif isinstance(node, ast.Name):
-                stack.append(node.id)
-    return {c for c in constants if c in goal_values and c not in COMMON_CONSTANTS}
-
-
 def _rule_outputs(name: str, functions: dict, samples: list[tuple]) -> list:
     rule, outputs = functions[name], []
     for state, goal in samples:
@@ -212,7 +174,7 @@ def validate(source: str, samples: list[tuple], goal_values: set, config: Synthe
         except Exception as error:
             verdicts[name] = f"crashed: {type(error).__name__}: {error}"
             continue
-        hardcoded = _hardcoded_values(source, name, goal_values)
+        hardcoded = hardcoded_values(source, name, goal_values)
         distinct = set(map(repr, outputs))
         if outputs != repeated:
             verdicts[name] = "varies between runs"
@@ -287,7 +249,7 @@ def _process_draft(source: str, domain: str, model: str, samples: list[tuple], g
     if missing:
         raise ValueError(f"draft does not define {sorted(missing)}")
     for name in ("entities", "progress"):
-        if _hardcoded_values(source, name, goal_values):
+        if hardcoded_values(source, name, goal_values):
             raise ValueError(f"{name} hard-codes task values")
     for state, goal in samples:     # the schema rules must always work; only role_/relation_ rules are optional
         functions["entities"](state, goal)
@@ -311,7 +273,7 @@ def synthesize_rules(llm, traces: list[dict], config: SynthesisConfig = Synthesi
     env = make_env(traces[0]["task"])
     fit, select, test = (labelled_nodes(part) for part in split_traces(traces, config))
     samples = _sample_states(fit, config.max_samples, config.seed)
-    goal_values = {v for trace in traces for v in _flatten(make_env(trace["task"]).goal)}
+    goal_values = {v for trace in traces for v in flatten(make_env(trace["task"]).goal)}
     prompt = writer_prompt(type(env).describe_domain(), samples, config.n_rules)
 
     results, failures = [], []

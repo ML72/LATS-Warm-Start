@@ -1,7 +1,7 @@
-"""Compile LLM-written rule code under an allow-list.
+"""Running LLM-written code: lifting rules (lifting/synthesis.py) and heuristics (baselines/autohd.py).
 
-Guards against accidents (I/O, stray imports, `while` loops), not against a malicious author. There is
-no time limit, so a very long `for` loop can still stall synthesis.
+`compile_source` executes code under an allow-list. It guards against accidents (I/O, stray imports, `while` loops),
+not against a malicious author, and sets no time limit, so a very long `for` loop can still stall a caller.
 """
 from __future__ import annotations
 
@@ -11,8 +11,11 @@ import fractions
 import inspect
 import itertools
 import math
+import re
 from types import SimpleNamespace
 from typing import Callable
+
+COMMON_CONSTANTS = {0, 1, 2}    # too generic to count as a hard-coded task value
 
 
 class UnsafeCode(ValueError):
@@ -42,8 +45,7 @@ class _Guard(ast.NodeTransformer):
     """Rejects banned syntax and turns allowed imports into names provided directly."""
 
     def __init__(self):
-        self.provided = {"math": MODULES["math"], "itertools": MODULES["itertools"],
-                         "Fraction": fractions.Fraction}
+        self.provided = {"math": MODULES["math"], "itertools": MODULES["itertools"], "Fraction": fractions.Fraction}
 
     def generic_visit(self, node):
         if isinstance(node, BANNED_NODES):
@@ -86,5 +88,42 @@ def compile_source(source: str) -> dict[str, Callable]:
     guard = _Guard()
     tree = ast.fix_missing_locations(guard.visit(tree))
     namespace = {"__builtins__": SAFE_BUILTINS, **guard.provided}
-    exec(compile(tree, "<llm-rules>", "exec"), namespace)
+    exec(compile(tree, "<llm-code>", "exec"), namespace)
     return {name: value for name, value in namespace.items() if inspect.isfunction(value)}
+
+
+def extract_code(text: str) -> str:
+    """The longest fenced code block of an LLM reply, or the whole reply if it has none."""
+    blocks = re.findall(r"```(?:python)?\s*\n(.*?)```", text, re.DOTALL)
+    return max(blocks, key=len) if blocks else text
+
+
+def flatten(value) -> list:
+    """Every scalar inside nested dicts, lists, tuples and sets: the values a task's goal is made of."""
+    if isinstance(value, dict):
+        return [v for item in value.values() for v in flatten(item)]
+    if isinstance(value, (list, tuple, set)):
+        return [v for item in value for v in flatten(item)]
+    return [value]
+
+
+def hardcoded_values(source: str, function: str, goal_values: set) -> set:
+    """Goal values appearing as literals in `function` or in any helper or constant it uses."""
+    definitions = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.FunctionDef):
+            definitions[node.name] = node
+        elif isinstance(node, ast.Assign):
+            definitions.update({t.id: node for t in node.targets if isinstance(t, ast.Name)})
+    seen, stack, constants = set(), [function], set()
+    while stack:
+        name = stack.pop()
+        if name in seen or name not in definitions:
+            continue
+        seen.add(name)
+        for node in ast.walk(definitions[name]):
+            if isinstance(node, ast.Constant):
+                constants.add(node.value)
+            elif isinstance(node, ast.Name):
+                stack.append(node.id)
+    return {c for c in constants if c in goal_values and c not in COMMON_CONSTANTS}

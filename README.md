@@ -19,69 +19,137 @@ LLM tree search such as LATS starts every task cold and discards its tree afterw
    Q(c) = (w + n0·m) / (n + n0)        P(c) ∝ v^(1-λ) · m^λ
    ```
 
-   Keys with only dead-end evidence get `m = 0` and a large `n0`. The memory can also propose legal actions the LLM missed.
+   Keys with only dead-end evidence get `m = 0` and a large `n0`. The memory also proposes legal actions the LLM missed.
+
+6. **With a heuristic.** The memory can refine a heuristic instead: the heuristic ranks states, and the memory orders the states it ranks alike (`memory/tiebreak.py`).
+
+**Baselines:** cold LATS; trajectory RAG; fixed rules on the memory's own features (`baselines/fixed_rules.py`); and AutoHD, an LLM-written heuristic evolved on train tasks, used both as published (best-first search over the LLM's proposals) and inside LATS (`baselines/autohd.py`).
 
 ## Layout
 
 ```
 astsearch/
-  envs/         Environment interface; Game of 24, Countdown, Blocksworld
-  lifting/      RuleSet schema, WL lifter, LLM rule synthesis and its sandbox, hand-written reference rules
-  memory/       AST memory, matched-feature heuristic, trajectory RAG
-  search/       LATS, prompt assembly, non-LLM proposers
-  experiment.py condition registry and parallel runner
-  llm.py        OpenAI-compatible client with a response cache and spend cap
-  tracing.py    search tree -> JSON trace with labels
-  metrics.py    success@budget, dead-end rate, paired tests, AUC
-experiments/    runnable scripts, see below
+  envs/            Environment interface; Game of 24, Countdown, Blocksworld
+  search/          LATS, AutoHD's best-first search, prompt assembly, non-LLM proposers
+  lifting/         rule schema, WL lifter (whole-state and local keys), hand-written rules, LLM rule synthesis
+  memory/          AST memory, and the tie-break that adds it to a heuristic
+  baselines/       trajectory RAG, fixed rules on the memory's features, AutoHD
+  conditions.py    every experimental condition, and how its memory is built
+  runner.py        runs a condition and keeps each run folder to one set of settings
+  llm.py           OpenAI-compatible client with a response cache and a spend cap
+  sandbox.py       runs LLM-written code under an allow-list
+  tracing.py       search tree -> JSON trace with tree-derived labels
+  metrics.py       success within a budget, paired tests, AUC
+experiments/
+  suites.py        the evaluation suites: environment, task split, search config
+  run.py           runs conditions on a suite
+  synthesize_rules.py, synthesize_heuristic.py
+  analyze.py, diagnostics.py, plots.py, diagrams.py
 tests/
-results/        all artifacts, gitignored
-  <run>/        one comparable set of results: traces, plots, rules, summary.json, audit.json
-  cache/        LLM responses, shared by all runs
-  reports/, diagrams/, data/, tasks_*.json
+results/           generated, gitignored: tasks/, data/, cache/, runs/<run>/, diagrams/ (see astsearch/paths.py)
 ```
 
 ## Setup
 
 ```
 python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt
-cp .env.example .env        # then add your API endpoint and key
+.venv/Scripts/pip install -r requirements.txt     # .venv/bin/pip on Linux and macOS
+cp .env.example .env                               # then add your API endpoint and key
+python -m pytest
 ```
 
 ## Running
 
-Run from the repo root, with the virtual environment active.
+Run from the repo root with the virtual environment active.
 
 ```
-python -m experiments.exp1_game24                 # hard Game of 24: train memory, run conditions
-python -m experiments.exp2_countdown_transfer     # 4-number Countdown, transfer from Game of 24
-python -m experiments.exp3_game24_tot             # Game of 24 split used by published results
-python -m experiments.exp4_countdown_large        # Countdown with 5-6 numbers
-python -m experiments.exp5_blocksworld --run blocksworld --seeds 0   # 24-26 blocks, ~160 legal moves per state
-python -m experiments.synthesize_rules            # LLM writes results/<run>/rules/arithmetic.json
-python -m experiments.synthesize_rules --run blocksworld --traces results/blocksworld/traces/blocksworld_train_cold_s0.jsonl --drafts 3 --score-level loc1 --suffix _loc
-                                                  # Blocksworld rules scored on local keys, for the *_llm_local_* conditions
-python -m experiments.exp1_game24 --conditions ast_llm ast_llm_propose
-python -m experiments.make_plots                  # summary.json and plots for a run
-python -m experiments.create_diagrams             # results/diagrams/
-python -m experiments.audit                       # tests each claim at no API cost: audit.json
-python -m experiments.audit_blocksworld --run blocksworld   # the same for Blocksworld
-python -m pytest
+python -m experiments.run --suite game24 --conditions cold ast_local_propose --seeds 0 1 2
+python -m experiments.run --suite countdown --conditions ast_local_propose:game24     # memory from Game of 24
+python -m experiments.synthesize_rules --suite blocksworld --drafts 3 --score-level loc1 --suffix _loc
+python -m experiments.synthesize_heuristic --suite blocksworld
+python -m experiments.analyze --run blocksworld          # success tables and paired tests -> analysis.json
+python -m experiments.diagnostics --suite blocksworld    # mechanism analyses -> diagnostics.json
+python -m experiments.plots --run blocksworld
+python -m experiments.diagrams
 ```
 
-Scripts take `--run`, `--model`, `--seeds` and `--workers`. A run folder records its settings and refuses different ones, so use a new `--run` after changing the model, search config or prompts. `results/preliminary/` is the frozen record of the first experiments.
+- **Suites** (`experiments/suites.py`): `game24`, `game24_tot`, `countdown` and `countdown_large` share the run `arithmetic`; `blocksworld`, `blocksworld_heldout` and `blocksworld_extra` share the run `blocksworld`. Task splits are generated on first use.
+- **Memory sources.** `condition:source` builds the memory from another suite's train trees, and the trace file records it. Train trees are made by cold LATS the first time a memory needs them.
+- **Runs.** A run folder records its model, search config and prompt hashes, and refuses to mix in anything else. Use `--run <name>` for a new model.
+- **Cost.** Replies are cached in `results/cache/`, so reruns are free, and finished trace files are skipped. `--offline` turns a cache miss into an error. `--spend-cap` stops a script once the tracked spend of the whole cache passes the cap.
 
-Responses are cached in `results/cache/`, and finished trace files are skipped. `--offline` makes a cache miss an error instead of an API call. Spend is capped in `astsearch/llm.py`; `--spend-cap` raises the cap for one script.
+## Experiments
+
+The runs behind the paper, one per line. Run each search line with `--seeds 0 1 2`. Report Blocksworld on `blocksworld_heldout`: the `blocksworld` test split informed design choices. Lines marked *(to build)* need code that does not exist yet.
+
+**Prerequisites, once per run**
+- LLM-written rules on local keys: `python -m experiments.synthesize_rules --suite game24 --score-level loc1 --suffix _loc`, and the same with `--suite blocksworld --drafts 3`
+- LLM-written rules on whole-state keys, for the ablation: `python -m experiments.synthesize_rules --suite game24`, and the same with `--suite blocksworld`
+- AutoHD heuristics: `python -m experiments.synthesize_heuristic --suite game24`, and the same with `--suite blocksworld`
+
+**Main comparison**, on `game24`, `game24_tot`, `countdown`, `countdown_large` and `blocksworld_heldout`. On the two Countdown suites, memory and RAG conditions take `:game24`.
+1. Cold LATS: `cold`
+2. Trajectory RAG: `rag`
+3. AST memory, hand-written rules, local keys: `ast_local_propose`
+4. AST memory, LLM-written rules: `ast_llm_loc1_propose`
+5. Fixed rule on the memory's features: `heur_propose`
+6. AutoHD as published, best-first over the LLM's proposals: `autohd`
+7. AutoHD's heuristic inside LATS: `autohd_propose`
+8. Heuristics whose ties the memory breaks: `heur_ast_local_propose`, `autohd_ast_local_propose`, and `autohd_ast_llm_loc1_propose` with LLM-written rules
+
+**Transfer**
+9. In-domain memory against Game-of-24 memory on Countdown: `--suite countdown --conditions ast_local_propose ast_local_propose:game24`
+10. Game-of-24 memory on 5-6 numbers: `countdown_large` in the main comparison
+11. Blocksworld memory from tasks with short optimal plans (5-6 moves) on tasks with long ones (8-9) *(to build: a split by plan length)*
+
+**Scale**
+12. Memory learning curve: memories from 10, 30, 100 and 300 source tasks *(to build: a source-size option)*
+13. Memory size, 300 against 600 train tasks, with a fixed and a growing label threshold (Blocksworld): `ast_local_propose:more ast_local_propose_support:more ast_llm_loc1_propose:more ast_llm_loc1_propose_support:more`
+14. Stronger models: the main comparison with `--model <id> --run <new run>`, one stronger open model and one frontier model
+
+**Ablations**, on `game24` and `blocksworld_heldout`
+15. Whole-state against local keys: `ast_propose` vs `ast_local_propose`
+16. Prior only, proposals only: `ast_local`, `ast_local_propose_only`
+17. No abstraction, exact states only: `ast_exact_propose`
+18. No dead-end statistics: `ast_local_posonly_propose`
+19. No lookahead relations: `ast_local_nolook_propose`
+20. As many random proposals as the memory adds: `cold_random2`
+21. As many LLM proposals as LATS and the memory make together *(to build: a proposal-count option)*
+22. LLM-written rules on whole-state keys and on the full local chain: `ast_llm_propose`, `ast_llm_local_propose`
+23. Memory tie-breaks in AutoHD's best-first search: `autohd_ast_local`
+24. Oracle labels instead of tree-derived labels, as an upper bound *(to build)*
+25. Sensitivity to the warm-start hyperparameters (pseudo-count scale and cap, λ, proposals per expansion) on a validation split *(to build)*
+
+**Further baselines** *(to build)*
+26. Textual tree memory: guidelines the LLM writes by contrasting successful and dead-end branches (RoT-style)
+27. A classifier on WL features, trained on the same tree labels
+28. A small value model fine-tuned on the same tree labels
+
+**Robustness**
+29. Rule synthesis and AutoHD synthesis, each repeated with three synthesis seeds *(to build: a `--seed` option)*
+30. Cross-model memory: trees from one model, search with another
+
+**Analyses**, from stored traces at no API cost
+31. Success by budget and paired tests: `python -m experiments.analyze --run <run>`, then `python -m experiments.plots --run <run>`
+32. Dead-end detection by progress, LLM value against memory, fixed rule and AutoHD heuristic: `python -m experiments.diagnostics --suite <suite> --sections dead_ends`
+33. How often tree-derived labels are wrong: `--sections labels`
+34. How often the LLM's proposals keep a task solvable, against random legal moves: `--sections ceiling`
+35. Key coverage, whole-state against local: `--sections coverage`
+36. How often a heuristic's proposals are a pick among tied moves, and whether memory tie-breaks keep more of them solvable: `--sections ties`
+37. Zero-token controls, random proposals instead of the LLM's: `--sections llm_free`
+38. Tokens to build a memory against tokens it saves: `--sections amortization`
+39. Success against tokens instead of expansions *(to build)*
+40. Calibration of the memory score, and the tasks where the memory hurt *(to build)*
+41. What the memory learned: its most frequent dead-end and success keys, drawn as relation graphs *(to build)*
+42. Figures of the method: `python -m experiments.diagrams`
+
+**If time allows** *(to build)*
+43. Online memory: updated after every test task, with no separate train set
+44. Negative transfer from a mismatched source, and discounting the memory when a task contradicts it
+45. A domain with many dead ends (Sokoban), and a text or tool environment (ALFWorld or WebShop)
 
 ## Extending
 
-- **Domain:** subclass `Environment` (`envs/base.py`), register it in `envs/__init__.py`, then run `synthesize_rules` on its traces.
-- **Lifting:** a new `RuleSet` changes the rules. Anything with a `key(state, env, level)` method can replace `WLLifter`.
-- **Baseline:** add one line to `CONDITIONS` in `experiment.py`.
-
-## Status
-
-`results/reports/RERUN.md` has the current results, from one seed on `gemma-4-31B-it` across the four toy environments. Memory proposals raise success by about 20 points over cold search on three of the four, but a fixed rule on the same features matches them, and the memory prior has no measurable effect. LLM-written rules keep most of the gain. The numbers in `results/reports/PRELIMINARY_REPORT.md` predate the bug fixes and should not be cited; `results/reports/AUDIT.md` explains why.
-
-`results/reports/SCALE_UP.md` covers the scaled-up environment: Blocksworld with 24-26 blocks and about 160 legal moves per state. Whole-state keys never recur there, so the memory keys a state by the move that produced it. With these local keys, memory proposals add about 20 points over cold search with hand-written and with LLM-written rules, but a fixed goal-count rule is 30-40 points stronger.
+- **Domain:** subclass `Environment` (`astsearch/envs/base.py`), register it in `astsearch/envs/__init__.py`, add a suite in `experiments/suites.py`, then run `synthesize_rules` and `synthesize_heuristic` on it.
+- **Lifting:** a new `RuleSet` changes the rules. Anything with a `key(state, env, level, parent)` method can replace `WLLifter`.
+- **Condition:** add one line to `CONDITIONS` in `astsearch/conditions.py`.

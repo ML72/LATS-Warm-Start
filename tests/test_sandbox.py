@@ -1,6 +1,6 @@
 import pytest
 
-from astsearch.lifting.sandbox import UnsafeCode, compile_source
+from astsearch.sandbox import UnsafeCode, compile_source
 
 
 def test_allowed_code_compiles_and_runs():

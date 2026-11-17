@@ -1,13 +1,15 @@
-"""Create paper-ready diagrams of the AST-MCTS method in results/diagrams/ (vector PDF + 300-dpi PNG).
+"""Figures of the AST-MCTS method in results/diagrams/, as vector PDF and 300-dpi PNG.
 
 The hand-written arithmetic rules stand in as the example rule set in `state_lifting` and
 `abstract_dag`. States, keys and counts in those two figures are computed by the real code, and
-assertions stop the script if they no longer match the drawing.
+assertions stop the script if they no longer match the drawing. `state_lifting` reads the memory built from the
+Game of 24 train trees, which the first memory condition on game24 makes:
+`python -m experiments.run --suite game24 --conditions ast_propose`.
 
 Figures are drawn at final size (5.5 in, the ICLR text width), so include them with
 \\includegraphics[width=\\textwidth]{...} to keep the font sizes as designed.
 
-Usage:  python -m experiments.create_diagrams
+Usage:  python -m experiments.diagrams
 """
 import math
 
@@ -25,14 +27,14 @@ from matplotlib.patches import Circle, FancyBboxPatch, PathPatch, Polygon
 from matplotlib.path import Path as MPath
 
 from astsearch.envs.arithmetic import countdown, game24
-from astsearch.experiment import load_traces
 from astsearch.lifting import WLLifter, load_rules
 from astsearch.memory.ast_memory import ASTMemory
 from astsearch.paths import DIAGRAMS as OUT
 from astsearch.paths import Run
+from astsearch.runner import load_traces
 
 LIFTER = WLLifter(load_rules("handwritten", "arithmetic"))
-MEMORY_TRACES = Run("preliminary").traces / "game24_train_cold_s0.jsonl"
+MEMORY_TRACES = Run("arithmetic").traces / "game24_train_cold_s0.jsonl"
 WIDTH = 5.5  # ICLR \textwidth in inches
 
 # Entity colours match make_plots.py: memory = slot 1 (blue), LLM = slot 2 (orange), then slot 3.
@@ -291,7 +293,7 @@ def lifted_pair() -> tuple:
     """Two states from different tasks that share one abstract key, read from the real memory."""
     memory = ASTMemory.from_traces(load_traces([MEMORY_TRACES]), LIFTER)
     pair = []
-    for name, env in (("Game of 24", game24([3, 5, 5])), ("Countdown", countdown([4, 6, 6], 56))):
+    for name, env in (("Game of 24", game24([2, 3, 8])), ("Countdown", countdown([2, 3, 10], 30))):
         s = env.initial_state()
         assert not env.solvable(s), "the running example is meant to be a true dead end"
         pair.append({"name": name, "target": env.target, "state": s, "text": env.format_state(s),
@@ -631,13 +633,15 @@ def state_lifting():
          f"pos = {hit.pos}, neg = {hit.neg} ≥ {memory.cfg.dead_min}, so both states hit a dead-end skeleton",
          FS_SMALL, INK)
 
-    # the example rules double as the legend
+    # the example's own roles and relations double as the legend
     rbox(ax, 0.01, 0.02, WIDTH - 0.02, 0.4, fc=BAND, ec="none", r=0.04, z=0)
     text(ax, 0.1, 0.22, r"Example rules $\mathcal{R}$", FS_BODY, weight="bold", ha="left")
     text(ax, 1.1, 0.31, "role", FS_SMALL, ha="left", family="monospace")
     text(ax, 1.1, 0.13, "relation", FS_SMALL, ha="left", family="monospace")
-    legend(ax, fig, [(vertex_mark(r), ROLE_TEXT[r]) for r in ("divT", "ltT")], 0.31, x=1.68)
-    legend(ax, fig, [(edge_mark(r), EDGE_TEXT[r]) for r in ("mkdiv", "eq")], 0.13, x=1.68)
+    roles = sorted({data["label"] for _, data in a["graph"].nodes(data=True)}, key=ROLE_ORDER.get)
+    relations = [r for r in EDGE_TEXT if any(data["label"] == r for *_, data in a["graph"].edges(data=True))]
+    legend(ax, fig, [(vertex_mark(r), ROLE_TEXT[r]) for r in roles], 0.31, x=1.68)
+    legend(ax, fig, [(edge_mark(r), EDGE_TEXT[r]) for r in relations], 0.13, x=1.68, gap=0.32)
     return fig
 
 

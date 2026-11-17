@@ -35,7 +35,7 @@ class RandomProposer:
 
 
 class MemoryProposer:
-    """Top legal actions by memory score. Never proposes a remembered dead end."""
+    """Top legal actions by a scorer's m: an AST memory, a heuristic, or both. Never proposes a known dead end."""
 
     source = "memory"
 

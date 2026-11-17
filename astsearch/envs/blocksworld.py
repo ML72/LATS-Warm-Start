@@ -1,4 +1,5 @@
-"""Blocksworld with move actions, scaled up: 20+ lettered blocks in many stacks, about 100 legal moves per state.
+"""Blocksworld with move actions, scaled up: 20+ lettered blocks in many stacks. With 24-26 blocks a state has about
+100 legal moves at the start and 160 where search expands, since setting blocks aside creates stacks.
 
 A state is the canonical tuple of stacks (each bottom to top) plus the moves left. An action moves the top block of
 one stack onto another stack, or onto the table where it starts a new stack. The episode ends when the stacks match

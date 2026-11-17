@@ -1,27 +1,35 @@
-"""Have an LLM write a domain's lifting rules from past search trees. Costs a few LLM calls, once per domain.
+"""Have an LLM write a domain's lifting rules from a suite's train trees. A few LLM calls, once per domain.
 
-Writes results/{run}/rules/{domain}.json, which the `ast_llm*` conditions of that run then load.
+    python -m experiments.synthesize_rules --suite game24
+    python -m experiments.synthesize_rules --suite blocksworld --drafts 3 --score-level loc1 --suffix _loc
 
-Usage:  python -m experiments.synthesize_rules [--traces PATH ...] [--drafts 3] [--run main]
+Writes results/runs/<run>/rules/<domain><suffix>.json: `ast_llm*` conditions read <domain>.json, rules selected on
+whole-state keys, and `ast_llm_local*` / `ast_llm_loc1*` read <domain>_loc.json, rules selected on local keys.
 """
-from pathlib import Path
+import argparse
 
-from astsearch.envs import make_env
-from astsearch.experiment import experiment_parser, load_traces, open_run, stored_config
-from astsearch.paths import Run
 from astsearch.lifting.synthesis import SynthesisConfig, synthesize_rules
+from astsearch.envs import make_env
+from astsearch.paths import Run
+from astsearch.runner import llm_arguments, open_run
+
+from experiments.suites import SUITES, train_trees
 
 
 def main():
-    parser = experiment_parser(__doc__)
-    parser.add_argument("--traces", type=Path, nargs="+")
-    parser.add_argument("--drafts", type=int, default=1)
+    parser = llm_arguments(argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter))
+    parser.add_argument("--suite", required=True, choices=[name for name, s in SUITES.items() if s.n_train])
+    parser.add_argument("--drafts", type=int, default=1, help="independent LLM drafts; the best rule set wins")
     parser.add_argument("--score-level", default="wl1", help='key level rules are scored with: "loc1" suits large states')
-    parser.add_argument("--suffix", default="", help='written to rules/{domain}{suffix}.json; "_loc" is what llm_loc reads')
+    parser.add_argument("--suffix", default="", help='written to rules/<domain><suffix>.json; "_loc" is what llm_loc reads')
+    parser.add_argument("--workers", type=int, default=32, help="for the train trees, if they are not made yet")
+    parser.add_argument("--run", help="results/runs/<run>, by default the suite's")
     args = parser.parse_args()
-    llm, run = open_run(args, stored_config(Run(args.run)))     # rule writing runs no search, so it adopts the run's config
 
-    traces = load_traces(args.traces or [run.traces / "game24_train_cold_s0.jsonl"])
+    suite = SUITES[args.suite]
+    run = Run(args.run or suite.run)
+    llm = open_run(run, args.model, suite.config, args.offline, args.spend_cap)
+    traces = train_trees(suite.name, llm, run, args.workers)
     path = run.rules / f"{make_env(traces[0]['task']).domain}{args.suffix}.json"
     if path.exists():
         raise SystemExit(f"{path} exists, and `ast_llm*` traces in this run depend on it. Use a new --run.")
