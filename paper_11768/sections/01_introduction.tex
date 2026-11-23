@@ -1,0 +1,22 @@
+\section{Introduction}
+\label{sec:intro}
+
+Large language model (LLM) agents increasingly solve multi-step problems by search. Tree of Thoughts \citep{yao2023tree}, RAP \citep{hao2023reasoning} and Language Agent Tree Search \citep[LATS;][]{zhou2024language} grow a tree in which the LLM proposes moves, judges states and reflects on failures. Search is expensive, since every node costs LLM calls, and it is \emph{amnesic}: each task starts from an empty tree, which is discarded when the task ends. Yet tasks from one domain share structure. In Blocksworld, covering a block that is already in its goal position wastes moves on every task; an agent that has paid to discover such dead ends on a hundred tasks pays again on the next one.
+
+Existing ways to carry experience across tasks keep it as text that the LLM must read and apply, such as insights, guidelines or trajectories \citep{zhao2024expel,hui2024rot,zheng2024synapse}, or as weights trained on search data \citep{wan2024alphazero,zhang2024rest}. Classical Monte Carlo tree search (MCTS) has long reused \emph{numbers}: offline estimates enter UCT \citep{kocsis2006bandit} as prior knowledge for new nodes \citep{gelly2007combining}, and move statistics are shared across positions \citep{finnsson2008simulation,gelly2011monte}. This works because a game's states and moves recur; in LLM agent tasks they rarely do.
+
+We propose \method{}, which turns the trees of past searches into an \emph{Abstract Search Tree} (AST) memory of counts, with no training, no external labels and no formal domain model (Figure~\ref{fig:overview}). Nodes are labelled from the tree alone: a success if a solution lies below, a dead end if every child failed. Lifting rules, hand-written or written by the LLM as code, turn states into relation graphs whose Weisfeiler--Lehman hashes are the keys; when whole states never recur, as in Blocksworld with 24--26 blocks, \emph{local} keys describe a move in its context. On a new task, the counts become a prior and pseudo-visits in LATS's selection rule, and the memory proposes moves; next to a heuristic, it can instead break the heuristic's ties.
+
+We evaluate on arithmetic puzzles and on Blocksworld with 24--26 blocks, with \texttt{gemma-4-31B-it}, three seeds, an exact oracle for analysis, and a pre-specified family of paired tests. The memory helps most where abstract states recur: on Game of 24 it raises success within 30 LLM expansions from \nGCold\% to \nGMem\%, more than extra proposals, trajectory retrieval or AutoHD \citep{ling2025complex}. On held-out Blocksworld its gain (\nBWCold\% to \nBWMem\%) is not significant, and a heuristic inside LATS is far stronger; there, the memory's role is to break the heuristic's ties, which raises a goal-count rule from \nBWFixed\% to \nBWFixedTB\% ($p_{\mathrm{Holm}}{=}\pBWFixedTBFixed$). LLM-written rules vary widely across synthesis runs: in Blocksworld one run gives \nBWMemLLMSeedOne\%, the best warm start without a heuristic, and two fall below cold LATS. Our contributions are:
+\begin{itemize}\setlength\itemsep{0pt}
+\item \method{}, a training-free way to reuse LLM search trees across tasks as numbers: tree-derived labels, lifting rules, whole-state and local WL keys, and Beta-smoothed priors and pseudo-visits for PUCT (\S\ref{sec:method}).
+\item A controlled evaluation against cold LATS, breadth controls, trajectory retrieval and AutoHD, as published and inside LATS, with a pre-specified family of tests (\S\ref{sec:main}).
+\item Analyses against an exact oracle of when the memory helps and when it hurts: through its proposals rather than by judging states, as a tie-breaker for heuristics, and with LLM-written rules, which can beat hand-written ones or derail search, in ways their validation does not show (\S\ref{sec:heuristics}--\ref{sec:llmrules}).
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/method_overview}
+\caption{\method{}. Offline, once per domain: cold LATS searches source tasks; nodes are labelled from the trees alone; lifting rules are hand-written, or written by an LLM and kept if they predict held-out tree labels; every labelled node is lifted to WL keys, and the AST memory counts successes and dead ends per key. Online, on each new task, the memory warm-starts LATS: lookups give each new child a prior and pseudo-visits, and the memory adds proposals.}
+\label{fig:overview}
+\end{figure*}

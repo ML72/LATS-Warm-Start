@@ -20,12 +20,6 @@ def success_at_budget(traces: list[dict], budgets: np.ndarray) -> np.ndarray:
     return np.array([(e <= b).mean() for b in budgets])
 
 
-def dead_end_rate(trace: dict) -> float:
-    """Fraction of expanded non-root nodes that are provably unsolvable (oracle)."""
-    expanded = [n for n in trace["nodes"] if n["expanded"] and n["parent"] is not None]
-    return float(np.mean([not n["oracle_solvable"] for n in expanded])) if expanded else 0.0
-
-
 def default_value_share(traces: list[dict]) -> float:
     """Fraction of evaluated states whose LLM value is the parser's fallback, i.e. no verdict was read."""
     values = [n["llm_value"] for t in traces for n in t["nodes"]
@@ -34,17 +28,10 @@ def default_value_share(traces: list[dict]) -> float:
 
 
 def summarize(traces: list[dict]) -> dict:
+    """Token cost: mean tokens per task, and all tokens over the number of tasks solved."""
     solved = np.array([t["solved"] for t in traces], float)
-    expansions = np.array([t["expansions"] for t in traces], float)
     tokens = np.array([t["prompt_tokens"] + t["completion_tokens"] for t in traces], float)
-    dead = np.array([dead_end_rate(t) for t in traces])
-    solved_tokens = tokens[solved == 1]
-    return {
-        "n": len(traces), "success": solved.mean(), "success_se": solved.std(ddof=1) / np.sqrt(len(solved)),
-        "expansions": expansions.mean(), "tokens": tokens.mean(), "dead_end_rate": dead.mean(),
-        "tokens_per_success": tokens.sum() / max(solved.sum(), 1),
-        "median_tokens_solved": float(np.median(solved_tokens)) if len(solved_tokens) else float("nan"),
-    }
+    return {"tokens": tokens.mean(), "tokens_per_success": tokens.sum() / max(solved.sum(), 1)}
 
 
 def per_task_success(runs: list[list[dict]], budget: int) -> dict[str, float]:

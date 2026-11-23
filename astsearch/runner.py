@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Callable
 
@@ -77,6 +77,8 @@ def run_condition(name: str, tasks: list[dict], out_path: Path | None, llm, run:
     rag = TrajectoryRAG(memory_traces) if condition.memory == "rag" else None
     proposers = build_proposers(condition, memory, seed)
     config = config or LATSConfig()
+    if condition.k is not None:
+        config = replace(config, k=condition.k)
 
     def run_task(task: dict) -> dict:
         env = make_env(task)

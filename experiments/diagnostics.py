@@ -10,6 +10,8 @@
   coverage      how often each memory has statistics for a state cold search reaches, by key level
   ties          how often a heuristic's two proposals are an arbitrary pick among tied moves, and whether the memory
                 breaking those ties keeps more proposals solvable
+  proposals     how often the memory's own two proposals keep the task solvable, against the LLM's and random moves,
+                and the score the memory gives them
   llm_free      zero-token controls: the LLM's proposals replaced by random ones and its values by a constant
   amortization  tokens spent building a memory against tokens it saves per task
 
@@ -39,7 +41,8 @@ from astsearch.search.prompts import DEFAULT_VALUE
 from experiments.suites import SOURCES, SUITES
 
 BUDGETS = np.array([5, 10, 20, 30])
-SCORERS = ("ast_propose", "ast_local_propose", "ast_llm_propose", "ast_llm_loc1_propose", "heur_propose", "autohd_propose")
+LLM_RULES = ("ast_llm_loc1_propose", "ast_llm_loc1_propose_seed1", "ast_llm_loc1_propose_seed2")   # synthesis seeds 0-2
+SCORERS = ("ast_local_propose", *LLM_RULES, "heur_propose", "autohd_propose")
 LLM_FREE = ("cold", "ast_propose", "ast_local_propose", "ast_llm_loc1_propose", "heur_propose", "autohd_propose",
             "autohd_ast_local_propose")
 FREE_SEEDS = range(5)
@@ -95,7 +98,7 @@ def nodes(traces: list[dict]):
 
 def dead_ends(s: Suite) -> dict:
     scorers = s.scorers()
-    rows = {"y": [], "progress": [], "llm": [], **{name: [] for name in scorers}}
+    rows = {"y": [], "progress": [], "llm": [], **{name: [] for name in scorers}, **{f"{name}_n0": [] for name in scorers}}
     for env, state, parent, n in nodes(s.cold):
         if n["llm_value"] is None:
             continue
@@ -105,6 +108,7 @@ def dead_ends(s: Suite) -> dict:
         for name, scorer in scorers.items():
             hit = scorer.lookup(state, env, parent=parent)
             rows[name].append(0.5 if hit is None else hit.m)
+            rows[f"{name}_n0"].append(0.0 if hit is None else hit.n0)
     table = {k: np.array(v, float) for k, v in rows.items()}
     groups = {"pooled": np.ones(len(table["y"]), bool)}
     groups |= {f"progress_{int(p)}": table["progress"] == p for p in sorted(set(table["progress"]))}
@@ -113,6 +117,23 @@ def dead_ends(s: Suite) -> dict:
     for label, select in groups.items():
         out[label] = {"states": int(select.sum()), "solvable_share": float(table["y"][select].mean()),
                       **{name: auc(table["y"][select], table[name][select]) for name in ("llm", *scorers)}}
+    out["matched"] = {name: _matched(table, name) for name in scorers if name.startswith("ast")}
+    return out
+
+
+def _matched(table: dict, name: str) -> dict:
+    """On the states a memory matches, within-progress AUC of the LLM value, of the memory's m, and of the Q a fresh
+    child starts with in warm-started LATS: one visit of the LLM value and n0 pseudo-visits of m."""
+    hit = table[f"{name}_n0"] > 0
+    q = (table["llm"] + table[f"{name}_n0"] * table[name]) / (1 + table[f"{name}_n0"])
+    out = {"states": int(hit.sum())}
+    for key, score in (("llm", table["llm"]), ("memory", table[name]), ("fresh_q", q)):
+        total = weight = 0.0
+        for p in set(table["progress"][hit]):
+            select = hit & (table["progress"] == p)
+            if len(set(table["y"][select])) == 2:
+                total, weight = total + auc(table["y"][select], score[select]) * select.sum(), weight + select.sum()
+        out[key] = total / weight if weight else None
     return out
 
 
@@ -154,7 +175,7 @@ def ceiling(s: Suite) -> dict:
 def coverage(s: Suite) -> dict:
     out = {}
     states = list(nodes(s.cold))
-    for name in ("ast_propose", "ast_local_propose", "ast_llm_propose", "ast_llm_loc1_propose"):
+    for name in ("ast_propose", "ast_local_propose", "ast_llm_loc1_propose"):
         try:
             memory = s.scorer(name)
         except FileNotFoundError:
@@ -204,6 +225,41 @@ def ties(s: Suite) -> dict:
     return out
 
 
+def proposals(s: Suite) -> dict:
+    """The memory's own two proposals per expansion, at solvable states that cold search expanded (sampled as in
+    `ties`): how often they keep the task solvable, against the LLM's proposals there and a random legal move, and the
+    score m the memory gives them. Like MemoryProposer, the memory skips moves the LLM proposed at that state."""
+    states = []
+    for t in s.cold:
+        env, llm_children = make_env(t["task"]), {}
+        for n in t["nodes"]:
+            if n["parent"] is not None and n["source"] == "llm":
+                llm_children.setdefault(n["parent"], []).append(env.parse_state(n["state"]))
+        states += [(env, env.parse_state(n["state"]), llm_children.get(n["id"], [])) for n in t["nodes"]
+                   if n["expanded"] and n["oracle_solvable"]]
+    states = random.Random(0).sample(states, min(TIE_STATES, len(states)))
+    out = {"states": len(states),
+           "llm_proposals_solvable": float(np.mean([env.solvable(c) for env, _, children in states for c in children])),
+           "legal_moves_solvable": float(np.mean([np.mean([env.solvable(env.step(state, a)) for a in env.legal_actions(state)])
+                                                  for env, state, _ in states]))}
+    for name in ("ast_local_propose", *LLM_RULES):
+        try:
+            memory = s.scorer(name)
+        except FileNotFoundError:
+            continue
+        solvable, m = [], []
+        for env, state, children in states:
+            for next_state, score in [item for item in _ranked(memory, env, state) if item[0] not in children][:2]:
+                solvable.append(env.solvable(next_state))
+                m.append(score)
+        solvable, m = np.array(solvable, bool), np.array(m, float)
+        out[name] = {"per_state": len(m) / len(states), "solvable": float(solvable.mean()) if len(m) else None,
+                     "m_solvable": float(m[solvable].mean()) if solvable.any() else None,
+                     "m_dead": float(m[~solvable].mean()) if (~solvable).any() else None}
+        print(name, out[name], flush=True)
+    return out
+
+
 @functools.lru_cache(maxsize=None)
 def _suite(name: str, source: str | None) -> Suite:
     return Suite(name, source)
@@ -226,10 +282,13 @@ def _free_run(job: tuple) -> tuple:
                                                for r in outcomes], BUDGETS)
 
 
+FREE_WORKERS = os.cpu_count() or 1    # --workers: each llm_free worker holds its memories, about 1 GB on Blocksworld
+
+
 def llm_free(s: Suite) -> dict:
     jobs = [(s.suite.name, s.source, condition, seed) for condition in LLM_FREE for seed in FREE_SEEDS]
     rates: dict[str, list] = {}
-    with ProcessPoolExecutor(min(len(jobs), os.cpu_count() or 1)) as pool:
+    with ProcessPoolExecutor(min(len(jobs), FREE_WORKERS)) as pool:
         for condition, seed, rate in pool.map(_free_run, jobs):
             if rate is not None:
                 rates.setdefault(condition, []).append(rate)
@@ -241,17 +300,16 @@ def llm_free(s: Suite) -> dict:
 
 def amortization(s: Suite) -> dict:
     build = sum(t["prompt_tokens"] + t["completion_tokens"] for t in s.trees)
-    cold = summarize(s.cold)["tokens"] if s.cold else None
     out = {"tokens_to_build_memory": build}
-    for name in ("ast_propose", "ast_local_propose", "ast_llm_loc1_propose"):
-        paths = s.run.seed_traces(f"{s.suite.name}_test_{name}")
-        if paths and cold:
-            saved = cold - summarize([t for p in paths for t in load_traces([p])])["tokens"]
-            out[name] = {"tokens_saved_per_task": saved, "tasks_to_break_even": build / saved if saved > 0 else None}
+    paths = s.run.seed_traces(f"{s.suite.name}_test_ast_local_propose")
+    if paths and s.cold:
+        saved = summarize(s.cold)["tokens"] - summarize([t for p in paths for t in load_traces([p])])["tokens"]
+        out["ast_local_propose"] = {"tokens_saved_per_task": saved,
+                                    "tasks_to_break_even": build / saved if saved > 0 else None}
     return out
 
 
-SECTIONS = {f.__name__: f for f in (dead_ends, labels, ceiling, coverage, ties, llm_free, amortization)}
+SECTIONS = {f.__name__: f for f in (dead_ends, labels, ceiling, coverage, ties, proposals, llm_free, amortization)}
 
 
 def main():
@@ -259,7 +317,11 @@ def main():
     parser.add_argument("--suite", required=True, choices=SUITES)
     parser.add_argument("--source", help="memory source, by default the suite's own (game24 where it has none)")
     parser.add_argument("--sections", nargs="+", choices=SECTIONS, default=list(SECTIONS))
+    parser.add_argument("--workers", type=int, default=os.cpu_count() or 1,
+                        help="processes for llm_free; on Blocksworld each needs about 1 GB of RAM, more with many seeds")
     args = parser.parse_args()
+    global FREE_WORKERS
+    FREE_WORKERS = args.workers
     suite = Suite(args.suite, args.source)
     path = suite.run.diagnostics
     stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}

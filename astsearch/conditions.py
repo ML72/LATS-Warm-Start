@@ -22,7 +22,8 @@ from .search.proposers import MemoryProposer, RandomProposer
 @dataclass(frozen=True)
 class Condition:
     memory: str | None = None           # None | "ast" | "fixed" | "fixed_ready" | "autohd" | "rag"
-    rules: str = "handwritten"          # lifting rules of an AST memory: "handwritten" | "llm" | "llm_loc"
+    rules: str = "handwritten"          # lifting rules of an AST memory: "handwritten", or "llm<suffix>" for the LLM's
+                                        # rules in rules/<domain><suffix>.json ("llm", "llm_loc", "llm_loc_seed1", ...)
     levels: tuple[str, ...] = LEVELS    # its key chain, fine -> coarse
     drop_rules: tuple[str, ...] = ()    # rules removed for an ablation; "lookahead" names the domain's lookahead rules
     use_negative: bool = True           # False: drop dead-end statistics
@@ -32,6 +33,7 @@ class Condition:
     prior: bool = True                  # False: the memory proposes but stays out of PUCT
     proposers: tuple[tuple[str, int], ...] = ()     # ("memory" | "random", actions added per expansion)
     search: str = "lats"                # "lats" | "best_first" (AutoHD's search: no LLM values)
+    k: int | None = None                # LLM proposals per expansion, if not the suite's
 
 
 PROPOSE = (("memory", 2),)
@@ -41,23 +43,19 @@ CONDITIONS = {
     # Baselines
     "cold": Condition(),                                        # LATS
     "cold_random2": Condition(proposers=(("random", 2),)),      # as many extra proposals as the memory adds, at random
+    "cold_k7": Condition(k=7),                                  # as many LLM proposals as LATS and the memory make together
     "rag": Condition(memory="rag"),                             # trajectory RAG
-    # AST memory with whole-state keys, exact -> wl2 -> wl1 -> wl0
-    "ast": Condition(memory="ast"),                             # prior only
-    "ast_propose": Condition(memory="ast", proposers=PROPOSE),  # prior and two proposals per expansion
-    "ast_propose_only": Condition(memory="ast", prior=False, proposers=PROPOSE),
-    "ast_exact": Condition(memory="ast", levels=("exact",)),
-    "ast_wl0": Condition(memory="ast", levels=("wl0",)),
-    "ast_posonly": Condition(memory="ast", use_negative=False),
-    "ast_nolook": Condition(memory="ast", drop_rules=("lookahead",)),
-    "ast_nolook_propose": Condition(memory="ast", drop_rules=("lookahead",), proposers=PROPOSE),
-    "ast_llm": Condition(memory="ast", rules="llm"),
+    # AST memory with whole-state keys, exact -> wl2 -> wl1 -> wl0; prior and two proposals per expansion
+    "ast_propose": Condition(memory="ast", proposers=PROPOSE),
     "ast_llm_propose": Condition(memory="ast", rules="llm", proposers=PROPOSE),
     # AST memory with local keys, exact -> loc2 -> loc1 -> loc0: a move in its context, for states too large to recur
-    "ast_local": Condition(memory="ast", levels=LOCAL_LEVELS),
+    "ast_local": Condition(memory="ast", levels=LOCAL_LEVELS),                  # prior only
     "ast_local_propose": Condition(memory="ast", levels=LOCAL_LEVELS, proposers=PROPOSE),
     "ast_llm_local_propose": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LEVELS, proposers=PROPOSE),
     "ast_llm_loc1_propose": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LLM, proposers=PROPOSE),
+    # ... with rules from synthesis seeds 1 and 2 (rules/<domain>_loc_seed<k>.json), for robustness to the draw
+    "ast_llm_loc1_propose_seed1": Condition(memory="ast", rules="llm_loc_seed1", levels=LOCAL_LLM, proposers=PROPOSE),
+    "ast_llm_loc1_propose_seed2": Condition(memory="ast", rules="llm_loc_seed2", levels=LOCAL_LLM, proposers=PROPOSE),
     "ast_local_propose_only": Condition(memory="ast", levels=LOCAL_LEVELS, prior=False, proposers=PROPOSE),
     "ast_local_posonly_propose": Condition(memory="ast", levels=LOCAL_LEVELS, use_negative=False, proposers=PROPOSE),
     "ast_local_nolook_propose": Condition(memory="ast", levels=LOCAL_LEVELS, drop_rules=("lookahead",), proposers=PROPOSE),
@@ -67,7 +65,6 @@ CONDITIONS = {
     "ast_llm_loc1_propose_support": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LLM, proposers=PROPOSE,
                                               min_support=0.01),
     # Fixed rules on the memory's features, no traces (baselines/fixed_rules.py)
-    "heur_prior": Condition(memory="fixed"),
     "heur_propose": Condition(memory="fixed", proposers=PROPOSE),
     "heur_ready_propose": Condition(memory="fixed_ready", proposers=PROPOSE),
     # AutoHD: an LLM-written heuristic, evolved on train tasks (baselines/autohd.py)

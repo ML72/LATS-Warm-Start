@@ -23,9 +23,8 @@ COMPLETION_WINDOW = "balanced"      # same model and sampling as "asap", at abou
 
 # USD per 1M (input, output) tokens at that window, from docs.sailresearch.com/pricing, ignoring the
 # cached-input discount. Used only for the spend cap.
-PRICES = {"google/gemma-4-12B-it": (0.10, 2.00), "google/gemma-4-31B-it": (0.12, 0.60)}
+PRICES = {"google/gemma-4-31B-it": (0.12, 0.60)}
 FALLBACK_PRICE = (1.00, 4.00)       # models with no entry above
-LEGACY_PRICE = (0.20, 0.60)         # rows from before models were recorded, at their original estimate
 BUDGET_CHECK_EVERY = 25
 REQUEST_TIMEOUT_S = 300     # long enough for a full rule-writing response at ~30 tokens/s
 MAX_FAILED_CALLS = 25       # more failures than this in one process means an outage, not a bad prompt
@@ -80,8 +79,8 @@ class _Cache:
             row = self._conn.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
         return json.loads(row[0])
 
-    def tokens_by_model(self) -> list[tuple[str | None, int, int]]:
-        """(model, prompt tokens, completion tokens). A model of None marks rows from before models were recorded."""
+    def tokens_by_model(self) -> list[tuple[str, int, int]]:
+        """(model, prompt tokens, completion tokens)."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT json_extract(v,'$.model'), SUM(json_extract(v,'$.pt')), SUM(json_extract(v,'$.ct')) "
@@ -110,7 +109,7 @@ class LLMClient:
     def spent_usd(self) -> float:
         total = 0.0
         for model, pt, ct in self._cache.tokens_by_model():
-            price_in, price_out = LEGACY_PRICE if model is None else PRICES.get(model, FALLBACK_PRICE)
+            price_in, price_out = PRICES.get(model, FALLBACK_PRICE)
             total += (pt * price_in + ct * price_out) / 1e6
         return total
 

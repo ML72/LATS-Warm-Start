@@ -1,0 +1,23 @@
+\section*{Limitations}
+
+\paragraph{Domains.} We test two synthetic, fully observed, deterministic domains with exact simulators: arithmetic puzzles, which are small enough that states recur and an LLM can write a near-exact heuristic, and Blocksworld with 24--26 blocks. Both have crisp goals and frequent dead ends, the setting a memory of dead ends is built for. We do not know how the method fares in partially observed or text-based environments such as web or household tasks, where states are harder to lift into relation graphs, or in domains with few dead ends. \todo{revise if the Sokoban or ALFWorld experiments (TEMP\_WORK\_LEFT.md) are run.}
+
+\paragraph{Model and budget.} The main results use one open model, \texttt{gemma-4-31B-it}, and one search budget of 30 expansions. A stronger model may propose better moves and judge dead ends better, which leaves less for a memory to add \todo{update with the stronger-model results}. All comparisons are at equal expansions, not equal tokens; the memory changes the tokens per task moderately, but AutoHD as published makes no value calls and uses far fewer tokens per task (Appendix~\ref{app:cost}).
+
+\paragraph{Labels and abstraction.} Tree-derived labels can be wrong: a solvable state whose proposals all failed is labelled a dead end. This was rare in our domains (\labelNoiseBW\% and \labelNoiseG\% of dead-end labels), but need not be elsewhere. The abstraction is only as good as the lifting rules: LLM-written rules vary across synthesis runs (Table~\ref{tab:synthesis}), and good scores on tree labels do not guarantee that they help search (\S\ref{sec:llmrules}). Local keys require the state a move came from, and they conflate moves that change similar parts of different states.
+
+\paragraph{When a heuristic exists.} Where a heuristic can be written, by hand or by an LLM, it is a stronger warm start than the memory in our Blocksworld experiments; the memory's role there is to break the heuristic's ties. A memory also inherits the biases of the search that produced its trees: moves the LLM never proposes are never counted.
+
+\paragraph{Statistics.} Three seeds and 100 test tasks per suite give confidence intervals of several points; differences smaller than that are not resolved. The primary family was fixed before the final runs, and all other tests are exploratory and uncorrected.
+
+\section*{Ethical Considerations}
+
+\paragraph{Executing LLM-written code.} The method and the AutoHD baseline run Python code that an LLM wrote. Our sandbox restricts imports to an allow-list and forbids I/O, \texttt{while} loops, classes and private attributes, but it guards against accidents rather than a malicious author and sets no time limit. Anyone applying the method to an agent with real tool access should run generated code in a proper isolation boundary, with time and memory limits.
+
+\paragraph{Agents that act.} A memory that makes search cheaper also makes agents that act in the world, such as web agents, more capable; the same counts that steer away from dead ends could steer toward harmful goals if the reward is harmful. The memory adds no new capability beyond what the search could already reach, and because it is a table of counts over human-readable keys, it is easier to inspect and edit than text memories or fine-tuned weights; we see this transparency as a safeguard, but it is not a substitute for oversight of what the agent is allowed to do.
+
+\paragraph{Data and privacy.} All tasks are synthetic or public puzzles (the Game of 24 split of \citealp{yao2023tree}); no personal data or human annotation is involved. In a deployed agent, search trees could contain user data. The memory stores counts over abstract keys rather than text, which reveals less than a log of trajectories, but keys built from rules that refer to sensitive attributes could still leak them, and should be reviewed before a memory is shared.
+
+\paragraph{Compute and environmental cost.} All runs together used \$\spendTotal{} of API calls on a 31B open-weights model. Every LLM reply is cached, so the reported results can be reproduced without new calls, and where states recur, the memory itself amortizes search cost across tasks (Appendix~\ref{app:cost}).
+
+\paragraph{Use of AI assistants.} \todo{State how AI assistants were used in writing code and this report, as the course and venue policies require.}

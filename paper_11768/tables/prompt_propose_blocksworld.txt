@@ -1,0 +1,14 @@
+You are solving a block-stacking puzzle. {rules}
+
+Example:
+Goal: [A C] [B D]
+Stacks: [A B] [C D], moves left: 3
+Possible next moves:
+move B onto table
+move D onto B
+move B onto D
+move D onto table
+{memory}{reflections}
+Goal: {goal}
+Stacks: {state}
+Propose {k} different promising next moves, one per line, in the same format: the block to move, then the top block of the stack it goes onto, or table. Write only the moves.

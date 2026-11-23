@@ -8,7 +8,6 @@ Every key carries `progress` and its level name. Two chains:
 
 `exact` is the unabstracted state. Whole-state keys stop recurring across tasks once states hold many entities;
 local keys describe a move in its context, so they keep recurring, but they need the state the move came from.
-A local level ending in "a" (loc1a) ignores progress, pooling the same move from any point of the episode.
 """
 from __future__ import annotations
 
@@ -135,7 +134,7 @@ class WLLifter:
                     depth = int(other[3])
                     colours = sorted(wl_colours(after, depth)[i] for i in changed)
                     body = ",".join(colours) if depth == 0 else _digest(",".join(colours))
-                    self._keys[exact, source, other] = f"{other}|{'' if other.endswith('a') else progress}{body}"
+                    self._keys[exact, source, other] = f"{other}|{progress}{body}"
         return self._keys[exact, source, level]
 
     def _graph_compact(self, state, env: Environment, exact: str) -> Compact:
@@ -155,6 +154,3 @@ class WLLifter:
             if len(self._compact) > MAX_CACHED_GRAPHS:
                 self._compact.popitem(last=False)
         return compact
-
-    def keys(self, state, env: Environment, parent=None) -> dict[str, str | None]:
-        return {level: self.key(state, env, level, parent) for level in self.levels}

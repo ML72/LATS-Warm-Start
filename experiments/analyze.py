@@ -4,7 +4,8 @@ API calls.
     python -m experiments.analyze --run blocksworld
 
 Writes results/runs/<run>/analysis.json and prints one markdown table per suite. Effects are paired by task, with
-seeds averaged per task; p is a sign-flip permutation test, Holm-corrected over every comparison in the run.
+seeds averaged per task; p is a sign-flip permutation test, Holm-corrected over every comparison in the run, and again
+within the primary family (PRIMARY) on the primary suites, which is what claims are tested against.
 """
 import argparse
 import functools
@@ -23,16 +24,28 @@ from experiments.suites import SUITES
 BUDGETS = (5, 10, 20, 30)
 # Besides cold LATS, the comparisons a claim rests on: (condition, baseline), wherever both were run.
 COMPARISONS = [
-    ("ast_propose", "heur_propose"), ("ast_propose_from_game24", "heur_propose"), ("ast_local_propose", "heur_propose"),
-    ("ast_propose", "ast"), ("ast_llm_propose", "ast_propose"), ("ast_local_propose", "ast_propose"),
+    ("ast_propose", "heur_propose"), ("ast_local_propose", "heur_propose"),
+    ("ast_llm_propose", "ast_propose"), ("ast_local_propose", "ast_propose"),
     ("ast_local_propose", "autohd"), ("ast_llm_loc1_propose", "autohd"), ("ast_local_propose", "rag"),
     ("ast_local_propose_support_from_more", "ast_local_propose_from_more"),
     ("autohd_ast_local", "autohd"), ("autohd_ast_local_propose", "autohd_propose"),
     ("autohd_ast_llm_loc1_propose", "autohd_propose"), ("heur_ast_local_propose", "heur_propose"),
     # the same claims with a memory built from another suite's trees
-    ("ast_local_propose_from_game24", "heur_propose"), ("ast_local_propose_from_game24", "ast_propose_from_game24"),
-    ("ast_local_propose_from_game24", "autohd"), ("ast_llm_loc1_propose_from_game24", "autohd"),
+    ("ast_local_propose_from_game24", "heur_propose"), ("ast_local_propose_from_game24", "autohd"),
+    ("ast_llm_loc1_propose_from_game24", "autohd"),
     ("heur_ast_local_propose_from_game24", "heur_propose"), ("autohd_ast_local_propose_from_game24", "autohd_propose"),
+]
+# The primary family, fixed before the final runs: the comparisons the paper's claims rest on, at the full budget, on the
+# confirmatory Blocksworld split and on Game of 24, Holm-corrected within each suite.
+PRIMARY_SUITES = ("blocksworld_heldout", "game24")
+PRIMARY_BUDGET = 30
+PRIMARY = [
+    ("ast_local_propose", "cold"), ("ast_llm_loc1_propose", "cold"),                    # the memory helps LATS
+    ("ast_local_propose", "cold_k7"), ("ast_local_propose", "cold_random2"),            # ... beyond extra proposals
+    ("ast_local_propose", "ast_propose"),                                               # ... because of local keys
+    ("ast_local_propose", "rag"), ("ast_local_propose", "autohd"), ("ast_local_propose", "heur_propose"),
+    ("heur_ast_local_propose", "heur_propose"), ("autohd_ast_local_propose", "autohd_propose"),  # tie-breaks
+    ("autohd_ast_llm_loc1_propose", "autohd_propose"),
 ]
 
 
@@ -77,7 +90,7 @@ def significance(data: Traces) -> dict:
     for suite in data.suites():
         conditions = set(data.conditions(suite))
         pairs = [(c, "cold") for c in sorted(conditions - {"cold"})] if "cold" in conditions else []
-        pairs += [pair for pair in COMPARISONS if set(pair) <= conditions]
+        pairs += [pair for pair in COMPARISONS + PRIMARY if set(pair) <= conditions and pair not in pairs]
         for a, b in pairs:
             for budget in BUDGETS:
                 rows[f"{suite}/{a} vs {b}@{budget}"] = paired_effect(list(data.seeds(suite, a)), list(data.seeds(suite, b)),
@@ -86,13 +99,32 @@ def significance(data: Traces) -> dict:
     return rows
 
 
+def primary(significance_rows: dict) -> dict:
+    """The primary family on each primary suite, with p_holm corrected within it. A comparison not run yet is listed as
+    missing, since the correction is only final once the whole family is in."""
+    out = {}
+    for suite in PRIMARY_SUITES:
+        keys = {f"{a} vs {b}": f"{suite}/{a} vs {b}@{PRIMARY_BUDGET}" for a, b in PRIMARY}
+        family = {name: dict(significance_rows[key]) for name, key in keys.items() if key in significance_rows}
+        if family:
+            holm(family)
+            out[suite] = {"comparisons": family, "missing": [name for name in keys if name not in family]}
+    return out
+
+
 def attribution(data: Traces) -> dict:
-    """For solved tasks: moves on the winning path, and how many came from each proposer."""
+    """For solved tasks: moves on the winning path, and how many came from each proposer. Over all trees ("search"):
+    expansions of the children each proposer added."""
     out = {}
     for suite in data.suites():
         for condition in data.conditions(suite):
-            tally = Counter()
-            for t in (t for traces in data.seeds(suite, condition) for t in traces if t["solved"]):
+            tally, search = Counter(), Counter()
+            for t in (t for traces in data.seeds(suite, condition) for t in traces):
+                for n in t["nodes"]:
+                    if n["parent"] is not None:
+                        search[f"expansions_of_{n['source']}"] += n["expanded"]
+                if not t["solved"]:
+                    continue
                 by_id = {n["id"]: n for n in t["nodes"]}
                 node, sources = next(n for n in t["nodes"] if n["success"]), []
                 while node["parent"] is not None:
@@ -103,7 +135,7 @@ def attribution(data: Traces) -> dict:
                 tally.update(f"moves_from_{s}" for s in sources)
                 tally["solved_with_a_non_llm_move"] += any(s != "llm" for s in sources)
             if tally["solved_with_a_non_llm_move"]:
-                out.setdefault(suite, {})[condition] = dict(tally)
+                out.setdefault(suite, {})[condition] = {**tally, "search": dict(search)}
     return out
 
 
@@ -122,6 +154,14 @@ def markdown(analysis: dict, suite: str) -> str:
         rows += ["", "| Comparison | Effect @30 [95% CI] | p (Holm) |", "|---|---|---|"]
         rows += [f"| {a} vs {b} | {100 * t['effect']:+.1f} [{100 * t['ci95'][0]:+.0f}, {100 * t['ci95'][1]:+.0f}] | "
                  f"{t['p']:.3f} ({t['p_holm']:.3f}) |" for a, b, t in claims]
+    family = analysis["primary"].get(suite)
+    if family:
+        rows += ["", f"| Primary family @{PRIMARY_BUDGET} | Effect [95% CI] | p | p (Holm within family) |",
+                 "|---|---|---|---|"]
+        rows += [f"| {name} | {100 * t['effect']:+.1f} [{100 * t['ci95'][0]:+.0f}, {100 * t['ci95'][1]:+.0f}] | "
+                 f"{t['p']:.4f} | {t['p_holm']:.4f} |" for name, t in family["comparisons"].items()]
+        if family["missing"]:
+            rows.append(f"\nNot run yet, so the family's correction is not final: {', '.join(family['missing'])}")
     return "\n".join(rows)
 
 
@@ -130,7 +170,8 @@ def main():
     parser.add_argument("--run", required=True)
     args = parser.parse_args()
     data = Traces(Run(args.run))
-    analysis = {"budgets": BUDGETS, "results": results(data), "significance": significance(data),
+    tests = significance(data)
+    analysis = {"budgets": BUDGETS, "results": results(data), "significance": tests, "primary": primary(tests),
                 "attribution": attribution(data)}
     write_atomic(data.run.analysis, json.dumps(analysis, indent=1, default=float))
     for suite in analysis["results"]:

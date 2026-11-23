@@ -1,0 +1,65 @@
+\section{Method}
+\label{sec:method}
+
+\method{} runs offline once per domain and online on every new task (Figure~\ref{fig:overview}). Offline, cold LATS searches the source tasks, every node is labelled from its tree alone, \emph{lifting rules} turn states into relation graphs, and the memory counts the successes and dead ends behind each abstract key. Online, the counts enter LATS's selection rule, and the memory proposes moves.
+
+\subsection{LATS with a warm-start hook}
+\label{sec:lats}
+
+We follow LATS \citep{zhou2024language}, with an exact simulator. One iteration is one LLM \emph{expansion}: select a leaf by PUCT, the tree form of the PUCB rule of \citet{rosin2011multi} used by AlphaGo Zero \citep{silver2017mastering}; ask the LLM for $k{=}5$ next moves; judge the new children in one LLM call as \emph{sure}, \emph{likely} or \emph{impossible} to reach the goal, read as $v \in \{1, 0.5, 0.02\}$; greedily expand the best new child down to a terminal state, each step counting as an expansion; backpropagate; and after a failure, write a reflection that later proposal prompts show \citep{shinn2023reflexion}. The budget is 30 expansions per task. A child $c$ of a node with children $C$ is selected by
+\begin{equation}
+\label{eq:puct}
+\begin{gathered}
+Q(c) + c_{\mathrm{puct}}\, P(c)\, \frac{\sqrt{1 + \sum_{c' \in C} (n_{c'} + n^0_{c'})}}{1 + n_c + n^0_c}, \\
+Q(c) = \frac{w_c + n^0_c\, m_c}{n_c + n^0_c},
+\end{gathered}
+\end{equation}
+with visits $n_c$ (one, for the LLM's value $v_c$, when the child is created), summed values $w_c$ and $c_{\mathrm{puct}}{=}1$. A warm start gives each new child a score $m_c \in [0,1]$ and $n^0_c$ pseudo-visits of value $m_c$, which pull $Q$ toward $m_c$ until real visits outweigh them, like the ``equivalent experience'' of \citet{gelly2007combining,gelly2008achieving}. The prior mixes the LLM's value with the score, $P(c) \propto (v_c + \epsilon)^{1-\lambda} (m_c + \epsilon)^{\lambda}$, $\lambda{=}0.5$. Without a warm start, $n^0_c{=}0$ and $P(c) \propto v_c$: cold LATS.
+
+\subsection{Labels from the tree alone}
+\label{sec:labels}
+
+After a source task, a non-terminal node is \emph{success-below} if a successful terminal lies in its subtree, and \emph{verified-dead} if it was expanded and all its children are failed terminals or verified-dead; other nodes stay unlabelled. No oracle or human is involved, but verified-dead can be wrong: a solvable state whose LLM proposals all failed is labelled dead.
+
+\subsection{Lifting rules}
+\label{sec:rules}
+
+A rule set $\mathcal{R}$ defines \texttt{entities}$(s,\tau)$, the objects of state $s$ under goal $\tau$; \texttt{roles} of one object (``in its goal position''); \texttt{relations} between two (``one operation turns these numbers into the target''); and \texttt{progress}$(s,\tau)$, such as the moves left. It turns a state into a relation graph $G_\mathcal{R}(s, \tau)$ whose vertices are entities labelled by their roles and whose edges are labelled by relations. Labels describe objects relative to the goal, never by value, so states of different tasks share keys. Our main memory uses short hand-written rule sets (Appendix~\ref{app:rules}).
+
+The LLM can also write the rules, as Python, from a natural-language description of the domain and six sample states (Appendix~\ref{app:prompts}). We drop rules that crash, are not deterministic, hard-code a task's goal values, return anything but a Boolean or a short label, are constant, or produce more than 12 labels. Greedy selection then keeps up to six rules: a rule is added if it raises by at least 0.002 the AUC with which keys counted on half of the source tasks predict the tree labels of a quarter of them, within each progress value, so that knowing how far along an episode is earns nothing. The last quarter gives a held-out AUC. Synthesis takes one to three LLM calls per domain and is then frozen.
+
+\subsection{Keys: whole states and moves in context}
+\label{sec:keys}
+
+Keys form two chains from fine to coarse. \emph{Whole-state} keys, exact $\rightarrow$ WL$_2$ $\rightarrow$ WL$_1$ $\rightarrow$ WL$_0$, are the exact state, then the Weisfeiler--Lehman hash of $G_\mathcal{R}$ after 2, 1 or 0 rounds of colour refinement \citep{shervashidze2011weisfeiler,hagberg2008exploring}, each prefixed with the progress value. With 24--26 blocks, whole states almost never recur across tasks. \emph{Local} keys therefore describe a move in its context: a child $s'$ of $s$ is keyed by the WL colours in $G_\mathcal{R}(s')$, at depth 2, 1 or 0, of the entities whose roles or labelled edges differ between $G_\mathcal{R}(s)$ and $G_\mathcal{R}(s')$, with the progress value (Figure~\ref{fig:localkey}). Such a key says, for instance, that a block in its goal position was just covered while the block that belongs on it was ready to go there, with two moves left, whatever the task. It is a cross-task relative of the move statistics of MAST \citep{finnsson2008simulation,finnsson2010learning} and RAVE \citep{gelly2007combining,gelly2011monte}, with the move described by the abstraction rather than by its identity in one game.
+
+\begin{figure}[t]
+\centering
+\IfFileExists{figures/local_key.pdf}{\includegraphics[width=\linewidth]{figures/local_key}}{\placeholder{3cm}{local key example}}
+\caption{A local key from the Blocksworld train trees. The goal stacks F on G on P, and P is already in its goal position (blue). With two moves left, moving F (orange) onto P covers P, so G can no longer go into place: a dead end. The key is the WL colours of the three outlined blocks, whose roles or relations the move changed, G included although it did not move. In the source trees this key never led to success (counts above), so on any task the memory treats it as a dead-end skeleton.}
+\label{fig:localkey}
+\end{figure}
+
+\subsection{The AST memory}
+\label{sec:memory}
+
+For every labelled source node and every level of its chain, the \emph{Abstract Search Tree} (AST) memory counts $\mathit{pos}$ (success-below) and $\mathit{neg}$ (verified-dead) per key. A lookup refines the base rate $m{=}\frac{1}{2}$ from coarse to fine: each level whose key has at least 3 labels updates
+\begin{equation}
+\label{eq:beta}
+m \leftarrow \frac{\mathit{pos} + \kappa\, m}{\mathit{pos} + \mathit{neg} + \kappa}, \qquad \kappa = 2 .
+\end{equation}
+The finest matched level sets $n^0 = \min(\beta(\mathit{pos}+\mathit{neg}), n_{\max})$, $\beta{=}0.5$, $n_{\max}{=}4$. A key with only dead-end evidence ($\mathit{pos}{=}0$, $\mathit{neg}{\ge}4$) is a \emph{dead-end skeleton}: $m{=}0$ and $n^0{=}8$, which suppresses the child without pruning it. Unmatched children stay cold. As a \emph{proposer}, the memory adds at each expansion the two legal moves with the highest $m$ that the LLM did not propose, never a skeleton or a move without counts; the LLM judges them like its own.
+
+\paragraph{Tie-breaks for a heuristic.} A heuristic enters LATS the same way, as a score $m_h$ ($n^0{=}4$; $m{=}0$, $n^0{=}8$ at a dead end it detects) and as a proposer of its two best moves. With tie-breaks the score becomes $(1-\varepsilon)\, m_h + \varepsilon\, m_{\mathrm{mem}}$, $\varepsilon{=}10^{-4}$, far below the gap between distinct heuristic scores: the heuristic keeps its ranking and its dead ends, and the memory only orders states it scores alike.
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+Besides \textbf{cold LATS}, two \textbf{breadth controls} add as many proposals per expansion as the memory: two random legal moves (\cond{cold_random2}), or seven LLM proposals instead of five (\cond{cold_k7}). \textbf{Trajectory RAG} adds the solutions of the three most similar solved source tasks to the proposal prompt \citep{zheng2024synapse,yang2024cops}. A \textbf{fixed rule} scores states with a formula over the hand-written roles and relations, used in LATS like the memory: in Blocksworld, the share of blocks in their goal position, with a dead end when more blocks are misplaced than moves remain (a goal-count rule); in arithmetic, the share of number pairs that one operation turns into the target or a divisor of it. \textbf{AutoHD} \citep{ling2025complex} has the LLM write \texttt{heuristic(state, goal)} as code and evolve it over four drafts and three generations, with the expansions of greedy best-first search on 20 source tasks as fitness (Appendix~\ref{app:autohd}). We run it \emph{as published}, in greedy best-first search over the LLM's five proposals per expansion with no value calls, and \emph{inside LATS} with $m{=}1/(1{+}h)$; next states come from the simulator, which favours it. \textbf{Planned} baselines are a RoT-style textual tree memory \citep{hui2024rot}, a classifier on WL features, and a value model trained on the same tree labels (\todo{owner: describe once built}).
+
+\subsection{Experimental setup}
+\label{sec:setup}
+
+All agents use \texttt{gemma-4-31B-it} \citep{gemmateam2026gemma} through an OpenAI-compatible API, at temperature 0.7 for proposals and code and 0 for values and reflections. Replies are cached by prompt, sampling parameters and seed, so conditions that issue the same prompt get the same sample (common random numbers) and every run replays exactly. Source trees come from one cold LATS run on the train tasks (150 for Game of 24, 300 for Blocksworld); no memory contains a test task. Hyperparameters are in Table~\ref{tab:hyper} (Appendix~\ref{app:hyper}); none was tuned on the held-out split.
+
+We report the share of test tasks solved within $b \in \{10, 20, 30\}$ expansions (prefixes of one 30-expansion run) and tokens per task, over three seeds that change the LLM's samples. Effects are paired by task with seeds averaged, with 95\% bootstrap confidence intervals over tasks \citep{efron1993introduction} and two-sided sign-flip permutation tests. Before the final runs we fixed a primary family of 11 comparisons at 30 expansions (Table~\ref{tab:primary}), Holm-corrected \citep{holm1979simple} separately on held-out Blocksworld and Game of 24; all other tests are exploratory. The runs in this paper cost \$\spendTotal{} in API calls (\todo{update with collaborators' runs}).

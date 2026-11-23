@@ -7,8 +7,7 @@
         settings.json                   what the run was made with; scripts refuse to mix in anything else
         traces/                         one JSONL file per (suite, split, condition, memory source, seed)
         rules/  heuristics/             LLM-written lifting rules and AutoHD heuristics
-        analysis.json  diagnostics.json  plots/
-    results/diagrams/                   figures of the method
+        analysis.json  diagnostics.json
 """
 import re
 from dataclasses import dataclass
@@ -18,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 TASKS = RESULTS / "tasks"
 DATA = RESULTS / "data"
-DIAGRAMS = RESULTS / "diagrams"
 LLM_CACHE = RESULTS / "cache" / "llm_cache.sqlite"
 
 
@@ -41,10 +39,6 @@ class Run:
     @property
     def heuristics(self) -> Path:
         return self.root / "heuristics"
-
-    @property
-    def plots(self) -> Path:
-        return self.root / "plots"
 
     @property
     def analysis(self) -> Path:

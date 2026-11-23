@@ -13,8 +13,6 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-import networkx as nx
-
 from ..envs import make_env
 from ..envs.base import Environment
 from ..lifting.lifter import Lifter
@@ -47,7 +45,6 @@ class ASTMemory:
     def __init__(self, lifter: Lifter, config: ASTConfig | None = None):
         self.lifter, self.cfg = lifter, config or ASTConfig()
         self.stats: dict[str, list[int]] = defaultdict(lambda: [0, 0])      # key -> [pos, neg]
-        self.edges: dict[tuple[str, str], int] = defaultdict(int)           # abstract transitions
 
     @classmethod
     def from_traces(cls, traces: list[dict], lifter: Lifter, config: ASTConfig | None = None) -> "ASTMemory":
@@ -71,10 +68,6 @@ class ASTMemory:
                 key = self.lifter.key(state, env, level, parent)
                 if key is not None:     # local keys need a parent
                     self.stats[key][0 if pos else 1] += 1
-            if parent is not None:
-                for level in self.lifter.levels:
-                    if level != "exact" and not level.startswith("loc"):
-                        self.edges[(self.lifter.key(parent, env, level), self.lifter.key(state, env, level))] += 1
 
     def lookup(self, state, env: Environment, parent=None) -> Hit | None:
         c = self.cfg
@@ -94,14 +87,3 @@ class ASTMemory:
         if pos == 0 and neg >= c.dead_min and c.use_negative:
             return Hit(0.0, c.dead_pseudo, level, pos, neg, True)
         return Hit(round(m, 4), min(c.pseudo_scale * (pos + neg), c.max_pseudo), level, pos, neg, False)
-
-    def dag(self, level: str = "wl1") -> nx.DiGraph:
-        """The abstract search DAG at one level, with pos/neg counts on its nodes."""
-        g = nx.DiGraph()
-        for (u, v), count in self.edges.items():
-            if u.startswith(level + "|"):
-                g.add_edge(u, v, count=count)
-        for node in g.nodes:
-            pos, neg = self.stats.get(node, [0, 0])
-            g.nodes[node].update(pos=pos, neg=neg)
-        return g

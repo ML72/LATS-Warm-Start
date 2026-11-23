@@ -1,0 +1,256 @@
+% group3.bib -- verified 2026-11-22 against publisher / proceedings / arXiv pages
+% (DBLP was not reachable: its bot challenge blocks automated access).
+% Every field below was read from a page fetched in the verification session;
+% sources per entry are listed in group3_notes.md.
+% Key convention: firstauthorlastname + year + first word of the title,
+% skipping a leading "On"/"The"/"A" (as Google Scholar does).
+
+% ---------------------------------------------------------------------------
+% 1. AutoHD -- arXiv only (no peer-reviewed version found as of 2026-11-22)
+% ---------------------------------------------------------------------------
+@misc{ling2025complex,
+  title         = {Complex {LLM} Planning via Automated Heuristics Discovery},
+  author        = {Ling, Hongyi and Parashar, Shubham and Khurana, Sambhav and Olson, Blake and Basu, Anwesha and Sinha, Gaurangi and Tu, Zhengzhong and Caverlee, James and Ji, Shuiwang},
+  year          = {2025},
+  eprint        = {2502.19295},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2502.19295}
+}
+
+% ---------------------------------------------------------------------------
+% 2. WL-GOOSE (ICAPS 2024); extended version: arXiv:2403.16508
+% ---------------------------------------------------------------------------
+@inproceedings{chen2024return,
+  title     = {Return to Tradition: Learning Reliable Heuristics with Classical Machine Learning},
+  author    = {Chen, Dillon Z. and Trevizan, Felipe and Thi{\'e}baux, Sylvie},
+  booktitle = {Proceedings of the International Conference on Automated Planning and Scheduling ({ICAPS})},
+  volume    = {34},
+  pages     = {68--76},
+  year      = {2024},
+  doi       = {10.1609/icaps.v34i1.31462},
+  url       = {https://ojs.aaai.org/index.php/ICAPS/article/view/31462}
+}
+
+% ---------------------------------------------------------------------------
+% 3. LLM-generated heuristics in Python (NeurIPS 2025); arXiv:2503.18809
+% ---------------------------------------------------------------------------
+@inproceedings{correa2025classical,
+  title     = {Classical Planning with {LLM}-Generated Heuristics: Challenging the State of the Art with {Python} Code},
+  author    = {Corr{\^e}a, Augusto B. and Pereira, Andr{\'e} G. and Seipp, Jendrik},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {38},
+  pages     = {42070--42108},
+  publisher = {Curran Associates, Inc.},
+  year      = {2025},
+  doi       = {10.52202/085713-1401},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2025/hash/3bf4b55960aaa23553cd2a6bdc6e1b57-Abstract-Conference.html}
+}
+
+% ---------------------------------------------------------------------------
+% 4. Generalized planning with GPT-4 (AAAI 2024); arXiv:2305.11014
+%    Note: the AAAI paper and page print "Leslie Kaelbling" (arXiv: "Leslie Pack Kaelbling").
+%    Issue: volume 38, number 18. The number field is left out because acl_natbib.bst
+%    cannot print both volume and number in an inproceedings entry.
+% ---------------------------------------------------------------------------
+@inproceedings{silver2024generalized,
+  title     = {Generalized Planning in {PDDL} Domains with Pretrained Large Language Models},
+  author    = {Silver, Tom and Dan, Soham and Srinivas, Kavitha and Tenenbaum, Joshua B. and Kaelbling, Leslie and Katz, Michael},
+  booktitle = {Proceedings of the {AAAI} Conference on Artificial Intelligence},
+  volume    = {38},
+  pages     = {20256--20264},
+  year      = {2024},
+  doi       = {10.1609/aaai.v38i18.30006},
+  url       = {https://ojs.aaai.org/index.php/AAAI/article/view/30006}
+}
+
+% ---------------------------------------------------------------------------
+% 5. FunSearch (Nature 625, issue dated January 2024; published online 14 Dec 2023)
+% ---------------------------------------------------------------------------
+@article{romeraparedes2024mathematical,
+  title   = {Mathematical discoveries from program search with large language models},
+  author  = {Romera-Paredes, Bernardino and Barekatain, Mohammadamin and Novikov, Alexander and Balog, Matej and Kumar, M. Pawan and Dupont, Emilien and Ruiz, Francisco J. R. and Ellenberg, Jordan S. and Wang, Pengming and Fawzi, Omar and Kohli, Pushmeet and Fawzi, Alhussein},
+  journal = {Nature},
+  volume  = {625},
+  number  = {7995},
+  pages   = {468--475},
+  year    = {2024},
+  doi     = {10.1038/s41586-023-06924-6},
+  url     = {https://www.nature.com/articles/s41586-023-06924-6}
+}
+
+% ---------------------------------------------------------------------------
+% 6. Blocks-world complexity (Artificial Intelligence, 1992)
+% ---------------------------------------------------------------------------
+@article{gupta1992complexity,
+  title   = {On the complexity of blocks-world planning},
+  author  = {Gupta, Naresh and Nau, Dana S.},
+  journal = {Artificial Intelligence},
+  volume  = {56},
+  number  = {2--3},
+  pages   = {223--254},
+  year    = {1992},
+  doi     = {10.1016/0004-3702(92)90028-V},
+  url     = {https://doi.org/10.1016/0004-3702(92)90028-V}
+}
+
+% ---------------------------------------------------------------------------
+% 7. PlanBench (NeurIPS 2023 Datasets and Benchmarks Track); arXiv:2206.10498
+% ---------------------------------------------------------------------------
+@inproceedings{valmeekam2023planbench,
+  title     = {{PlanBench}: An Extensible Benchmark for Evaluating Large Language Models on Planning and Reasoning about Change},
+  author    = {Valmeekam, Karthik and Marquez, Matthew and Olmo, Alberto and Sreedharan, Sarath and Kambhampati, Subbarao},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {36},
+  pages     = {38975--38987},
+  publisher = {Curran Associates, Inc.},
+  year      = {2023},
+  note      = {Datasets and Benchmarks Track},
+  doi       = {10.52202/075280-1693},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2023/hash/7a92bcdede88c7afd108072faf5485c8-Abstract-Datasets_and_Benchmarks.html}
+}
+
+% ---------------------------------------------------------------------------
+% 8. Critical investigation of LLM planning (NeurIPS 2023, main track, spotlight); arXiv:2305.15771
+% ---------------------------------------------------------------------------
+@inproceedings{valmeekam2023planning,
+  title     = {On the Planning Abilities of Large Language Models - A Critical Investigation},
+  author    = {Valmeekam, Karthik and Marquez, Matthew and Sreedharan, Sarath and Kambhampati, Subbarao},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {36},
+  pages     = {75993--76005},
+  publisher = {Curran Associates, Inc.},
+  year      = {2023},
+  doi       = {10.52202/075280-3320},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2023/hash/efb2072a358cefb75886a315a6fcf880-Abstract-Conference.html}
+}
+
+% ---------------------------------------------------------------------------
+% 9. GNN general optimal policies (ICAPS 2022)
+% ---------------------------------------------------------------------------
+@inproceedings{stahlberg2022learning,
+  title     = {Learning General Optimal Policies with Graph Neural Networks: Expressive Power, Transparency, and Limits},
+  author    = {St{\aa}hlberg, Simon and Bonet, Blai and Geffner, Hector},
+  booktitle = {Proceedings of the International Conference on Automated Planning and Scheduling ({ICAPS})},
+  volume    = {32},
+  pages     = {629--637},
+  year      = {2022},
+  doi       = {10.1609/icaps.v32i1.19851},
+  url       = {https://ojs.aaai.org/index.php/ICAPS/article/view/19851}
+}
+
+% ---------------------------------------------------------------------------
+% 10. LLM-Modulo position paper (ICML 2024); arXiv:2402.01817
+%     The official ICML title starts with "Position:".
+%     Author names as printed on the PMLR PDF (PMLR web metadata: "Lucas Paul Saldyt", "Anil B Murthy").
+% ---------------------------------------------------------------------------
+@inproceedings{kambhampati2024position,
+  title     = {Position: {LLMs} Can't Plan, But Can Help Planning in {LLM}-Modulo Frameworks},
+  author    = {Kambhampati, Subbarao and Valmeekam, Karthik and Guan, Lin and Verma, Mudit and Stechly, Kaya and Bhambri, Siddhant and Saldyt, Lucas and Murthy, Anil},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {22895--22907},
+  publisher = {PMLR},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/kambhampati24a.html}
+}
+
+% ---------------------------------------------------------------------------
+% 11. WL graph kernels (JMLR 2011); "number" is JMLR's paper number, as in JMLR's own BibTeX
+% ---------------------------------------------------------------------------
+@article{shervashidze2011weisfeiler,
+  title   = {{Weisfeiler-Lehman} Graph Kernels},
+  author  = {Shervashidze, Nino and Schweitzer, Pascal and van Leeuwen, Erik Jan and Mehlhorn, Kurt and Borgwardt, Karsten M.},
+  journal = {Journal of Machine Learning Research},
+  volume  = {12},
+  number  = {77},
+  pages   = {2539--2561},
+  year    = {2011},
+  url     = {http://jmlr.org/papers/v12/shervashidze11a.html}
+}
+
+% ---------------------------------------------------------------------------
+% 12. NetworkX (SciPy 2008). Pages 11--15 per Crossref and the printed page numbers
+%     (the PDF footer says "pp. 11-16").
+% ---------------------------------------------------------------------------
+@inproceedings{hagberg2008exploring,
+  title     = {Exploring Network Structure, Dynamics, and Function using {NetworkX}},
+  author    = {Hagberg, Aric A. and Schult, Daniel A. and Swart, Pieter J.},
+  booktitle = {Proceedings of the 7th {Python} in Science Conference ({SciPy} 2008)},
+  editor    = {Varoquaux, G. and Vaught, T. and Millman, J.},
+  pages     = {11--15},
+  address   = {Pasadena, California},
+  year      = {2008},
+  doi       = {10.25080/TCWV9851},
+  url       = {https://proceedings.scipy.org/articles/TCWV9851}
+}
+
+% ---------------------------------------------------------------------------
+% 13a. Gemma 4 -- official citation given on the model card (technical report, arXiv:2607.02770).
+%      Official key on the model card: gemmateam2026gemma4.
+% ---------------------------------------------------------------------------
+@misc{gemmateam2026gemma,
+  title         = {{Gemma} 4 Technical Report},
+  author        = {{Gemma Team}},
+  year          = {2026},
+  eprint        = {2607.02770},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL},
+  url           = {https://arxiv.org/abs/2607.02770}
+}
+
+% 13b. Optional: the specific checkpoint used (a web page, not a paper).
+@misc{googledeepmind2026gemma,
+  title        = {{google/gemma-4-31B-it}},
+  author       = {{Google DeepMind}},
+  year         = {2026},
+  howpublished = {Hugging Face model card},
+  note         = {Instruction-tuned Gemma 4 31B model, Apache 2.0 license. Accessed 2026-11-22},
+  url          = {https://huggingface.co/google/gemma-4-31B-it}
+}
+
+% ---------------------------------------------------------------------------
+% Additional works (verified the same way)
+% ---------------------------------------------------------------------------
+
+% EoH (ICML 2024); arXiv:2401.02051. AutoHD's evolution step follows this paper and FunSearch.
+% Second author as printed on the PMLR PDF ("Xialiang Tong"); PMLR web metadata reverses it ("Tong Xialiang").
+@inproceedings{liu2024evolution,
+  title     = {Evolution of Heuristics: Towards Efficient Automatic Algorithm Design Using Large Language Model},
+  author    = {Liu, Fei and Tong, Xialiang and Yuan, Mingxuan and Lin, Xi and Luo, Fu and Wang, Zhenkun and Lu, Zhichao and Zhang, Qingfu},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {32201--32223},
+  publisher = {PMLR},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/liu24bs.html}
+}
+
+% Thought of Search (NeurIPS 2024); arXiv:2404.11833
+@inproceedings{katz2024thought,
+  title     = {Thought of Search: Planning with Language Models Through The Lens of Efficiency},
+  author    = {Katz, Michael and Kokel, Harsha and Srinivas, Kavitha and Sohrabi, Shirin},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {37},
+  pages     = {138491--138568},
+  publisher = {Curran Associates, Inc.},
+  year      = {2024},
+  doi       = {10.52202/079017-4395},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2024/hash/fa080fe0f218871faec1d8ba20e491d5-Abstract-Conference.html}
+}
+
+% Learned ranking functions to guide GBFS (IJCAI 2024)
+@inproceedings{hao2024guiding,
+  title     = {Guiding {GBFS} through Learned Pairwise Rankings},
+  author    = {Hao, Mingyu and Trevizan, Felipe and Thi{\'e}baux, Sylvie and Ferber, Patrick and Hoffmann, J{\"o}rg},
+  booktitle = {Proceedings of the Thirty-Third International Joint Conference on Artificial Intelligence, {IJCAI-24}},
+  editor    = {Larson, Kate},
+  pages     = {6724--6732},
+  publisher = {International Joint Conferences on Artificial Intelligence Organization},
+  year      = {2024},
+  note      = {Main Track},
+  doi       = {10.24963/ijcai.2024/743},
+  url       = {https://www.ijcai.org/proceedings/2024/743}
+}

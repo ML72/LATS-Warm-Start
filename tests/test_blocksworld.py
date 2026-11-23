@@ -88,7 +88,7 @@ def test_relabelled_states_share_abstract_keys():
     lifter = WLLifter(BLOCKSWORLD_RULES)
     a = task([["A", "B"], ["C"]], [["A"], ["C", "B"]], 2)
     b = task([["X", "Y"], ["Q"]], [["X"], ["Q", "Y"]], 2)
-    keys_a, keys_b = lifter.keys(a.initial_state(), a), lifter.keys(b.initial_state(), b)
+    keys_a, keys_b = ({lv: lifter.key(env.initial_state(), env, lv) for lv in lifter.levels} for env in (a, b))
     assert keys_a["exact"] != keys_b["exact"] and all(keys_a[lv] == keys_b[lv] for lv in ("wl2", "wl1", "wl0"))
 
 
@@ -120,7 +120,8 @@ def test_the_same_move_in_a_bigger_task_has_the_same_local_key():
     keys = []
     for env, move in ((small, Move("B", "C")), (big, Move("R", "S"))):
         start = env.initial_state()
-        keys.append(lifter.keys(env.step(start, move), env, parent=start))
+        after = env.step(start, move)
+        keys.append({lv: lifter.key(after, env, lv, start) for lv in lifter.levels})
     assert keys[0]["exact"] != keys[1]["exact"]
     assert all(keys[0][level] == keys[1][level] for level in ("loc2", "loc1", "loc0"))
     assert WLLifter(BLOCKSWORLD_RULES).key(small.initial_state(), small, "wl1") != \

@@ -44,9 +44,10 @@ experiments/
   suites.py        the evaluation suites: environment, task split, search config
   run.py           runs conditions on a suite
   synthesize_rules.py, synthesize_heuristic.py
-  analyze.py, diagnostics.py, plots.py, diagrams.py
+  analyze.py, diagnostics.py
+paper_11768/       the paper (LaTeX); scripts/ makes its tables and figures
 tests/
-results/           generated, gitignored: tasks/, data/, cache/, runs/<run>/, diagrams/ (see astsearch/paths.py)
+results/           generated, gitignored: tasks/, data/, cache/, runs/<run>/ (see astsearch/paths.py)
 ```
 
 ## Setup
@@ -69,8 +70,8 @@ python -m experiments.synthesize_rules --suite blocksworld --drafts 3 --score-le
 python -m experiments.synthesize_heuristic --suite blocksworld
 python -m experiments.analyze --run blocksworld          # success tables and paired tests -> analysis.json
 python -m experiments.diagnostics --suite blocksworld    # mechanism analyses -> diagnostics.json
-python -m experiments.plots --run blocksworld
-python -m experiments.diagrams
+python paper_11768/scripts/make_tables.py                # the paper's tables and in-text numbers
+python paper_11768/scripts/make_figures.py               # the paper's figures, Figure 1 included
 ```
 
 - **Suites** (`experiments/suites.py`): `game24`, `game24_tot`, `countdown` and `countdown_large` share the run `arithmetic`; `blocksworld`, `blocksworld_heldout` and `blocksworld_extra` share the run `blocksworld`. Task splits are generated on first use.
@@ -114,7 +115,7 @@ The runs behind the paper, one per line. Run each search line with `--seeds 0 1 
 18. No dead-end statistics: `ast_local_posonly_propose`
 19. No lookahead relations: `ast_local_nolook_propose`
 20. As many random proposals as the memory adds: `cold_random2`
-21. As many LLM proposals as LATS and the memory make together *(to build: a proposal-count option)*
+21. As many LLM proposals as LATS and the memory make together: `cold_k7`
 22. LLM-written rules on whole-state keys and on the full local chain: `ast_llm_propose`, `ast_llm_local_propose`
 23. Memory tie-breaks in AutoHD's best-first search: `autohd_ast_local`
 24. Oracle labels instead of tree-derived labels, as an upper bound *(to build)*
@@ -126,22 +127,22 @@ The runs behind the paper, one per line. Run each search line with `--seeds 0 1 
 28. A small value model fine-tuned on the same tree labels
 
 **Robustness**
-29. Rule synthesis and AutoHD synthesis, each repeated with three synthesis seeds *(to build: a `--seed` option)*
+29. Rule synthesis and AutoHD synthesis, each repeated with three synthesis seeds. Rules: the LLM-written-rules command above with `--suffix _loc_seed<k> --seed <k>` for k = 1 and 2, then `ast_llm_loc1_propose_seed1 ast_llm_loc1_propose_seed2`. AutoHD *(to build: a `--seed` option)*
 30. Cross-model memory: trees from one model, search with another
 
 **Analyses**, from stored traces at no API cost
-31. Success by budget and paired tests: `python -m experiments.analyze --run <run>`, then `python -m experiments.plots --run <run>`
+31. Success by budget and paired tests: `python -m experiments.analyze --run <run>`; anytime curves in `paper_11768/scripts/make_figures.py`
 32. Dead-end detection by progress, LLM value against memory, fixed rule and AutoHD heuristic: `python -m experiments.diagnostics --suite <suite> --sections dead_ends`
 33. How often tree-derived labels are wrong: `--sections labels`
-34. How often the LLM's proposals keep a task solvable, against random legal moves: `--sections ceiling`
+34. How often the LLM's proposals keep a task solvable, against random legal moves: `--sections ceiling`; the same for the memory's own proposals: `--sections proposals`
 35. Key coverage, whole-state against local: `--sections coverage`
 36. How often a heuristic's proposals are a pick among tied moves, and whether memory tie-breaks keep more of them solvable: `--sections ties`
-37. Zero-token controls, random proposals instead of the LLM's: `--sections llm_free`
+37. Zero-token controls, random proposals instead of the LLM's: `--sections llm_free` (on Blocksworld each worker needs about 1 GB of RAM; cap them with `--workers`)
 38. Tokens to build a memory against tokens it saves: `--sections amortization`
 39. Success against tokens instead of expansions *(to build)*
 40. Calibration of the memory score, and the tasks where the memory hurt *(to build)*
 41. What the memory learned: its most frequent dead-end and success keys, drawn as relation graphs *(to build)*
-42. Figures of the method: `python -m experiments.diagrams`
+42. Figure 1, the method overview: `python paper_11768/scripts/diagrams.py`, which `make_figures.py` also runs
 
 **If time allows** *(to build)*
 43. Online memory: updated after every test task, with no separate train set

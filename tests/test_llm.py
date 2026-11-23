@@ -61,11 +61,6 @@ def test_spend_is_priced_per_model(client, monkeypatch):
     assert client.spent_usd() == pytest.approx(2.0)
 
 
-def test_rows_from_before_models_were_recorded_keep_their_old_price(client):
-    client._cache.put_first("legacy", {"text": "", "pt": 1_000_000, "ct": 1_000_000})
-    assert client.spent_usd() == pytest.approx(0.80)
-
-
 def test_spend_cap_is_a_hard_stop_from_the_first_paid_call(client):
     client._cache.put_first("past", {"text": "", "pt": 1_000_000, "ct": 0, "model": "m"})
     client.spend_cap_usd = 0.5

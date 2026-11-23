@@ -1,0 +1,90 @@
+\section{Results}
+\label{sec:results}
+
+\subsection{Main comparison}
+\label{sec:main}
+
+\begin{table*}[t]
+\centering
+\small
+\input{tables/main_results}
+\caption{Tasks solved within 30 LLM expansions (\%), mean over three seeds, with the standard deviation over seeds in small type. Blocksworld is the held-out split. On both Countdown suites, memories and retrieval use Game-of-24 trees. ``--'': not planned on this suite. $\dagger$: baseline still to be built. \todo{bold the best entry per column once all numbers are in.}}
+\label{tab:main}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/anytime_blocksworld_heldout.pdf}{\includegraphics[width=\textwidth]{figures/anytime_blocksworld_heldout}}{\placeholder{4.5cm}{anytime curves, held-out Blocksworld}}
+\caption{Held-out Blocksworld: tasks solved within a budget of LLM expansions, mean over three seeds; shading spans the three seeds. Left: warm starts for LATS, with LLM-written rules from two synthesis seeds (\S\ref{sec:llmrules}). Right: heuristics inside LATS, alone (dashed) and with memory tie-breaks (solid).}
+\label{fig:anytime}
+\end{figure*}
+
+Table~\ref{tab:main} gives success within 30 expansions, Figure~\ref{fig:anytime} success by budget (Game of 24: Figure~\ref{fig:anytime_game24}), and Table~\ref{tab:primary} the pre-specified tests. On \textbf{Game of 24}, where states recur across tasks, the memory raises success from \nGCold\% for cold LATS to \nGMem\% (\eGMemCold{} points, $p_{\mathrm{Holm}}{=}\pGMemCold$), from the first expansions on (\nGMemTen\% against \nGColdTen\% within 10). It beats two random extra proposals (\nGRand\%), seven LLM proposals instead of five (\nGKseven\%; \eGMemKseven{} points, $p_{\mathrm{Holm}}{=}\pGMemKseven$), trajectory RAG (\nGRag\%) and AutoHD as published (\nGAutohd\%). With LLM-written rules it helps less but clearly (\nGMemLLM\%, $p_{\mathrm{Holm}}{=}\pGMemLLMCold$).
+
+On \textbf{held-out Blocksworld}, the gain is smaller and not significant after correction: \nBWMem\% against \nBWCold\% (\eBWMemCold{} points, 95\% CI \ciBWMemCold, $p{=}\prawBWMemCold$, $p_{\mathrm{Holm}}{=}\pBWMemCold$). It is as large against two random proposals (\eBWMemRand{}), smaller against seven LLM proposals (\eBWMemKseven{}), and late: the memory trails cold LATS within 10 expansions (\nBWMemTen\% against \nBWColdTen\%) and leads from 20 on. Trajectory RAG solves \nBWRag\% and AutoHD as published \nBWAutohd\%. With the pre-specified LLM-written rules (synthesis seed 0), the memory fails: \nBWMemLLM\% ($p_{\mathrm{Holm}}{=}\pBWMemLLMCold$ against cold LATS); rules from other synthesis seeds do far better or also fail (\S\ref{sec:llmrules}).
+
+\todo{Collaborator A: one paragraph on the ToT split, Countdown and Countdown 5--6 once run: does the Game-of-24 memory transfer, and does any heuristic saturate the arithmetic suites?}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{tables/primary}}
+\caption{The primary family, fixed before the final runs: paired differences in tasks solved within 30 expansions (percentage points), with 95\% bootstrap confidence intervals over tasks and Holm-corrected sign-flip permutation $p$-values, separately per suite.}
+\label{tab:primary}
+\end{table}
+
+\subsection{What the memory's gain is made of}
+\label{sec:ablations}
+
+Table~\ref{tab:ablations} (Appendix~\ref{app:results}) removes parts of the memory. Extra breadth helps by itself in Game of 24 (\eGRandCold{} points for two random proposals, \eGKsevenCold{} for seven LLM proposals), but less than the memory's choice of moves; in Blocksworld it does little (\nBWRand\% and \nBWKseven\%). Local and whole-state keys do about equally well in Game of 24 (\nGMem\% and \nGWhole\%), where small states recur. In Blocksworld, whole-state keys match almost none of the states cold search reaches, so the whole-state memory is cold LATS in all but name (\nBWWhole\%); local keys match \covLocalBW\% (Figure~\ref{fig:mechanism}), and the local memory leads the whole-state one by \eBWMemWhole{} points ($p{=}\prawBWMemWhole$, $p_{\mathrm{Holm}}{=}\pBWMemWhole$).
+
+\todo{Collaborator B (Blocksworld) and Collaborator A (Game of 24): one paragraph on the remaining ablations: prior versus proposals, abstraction, dead-end statistics, lookahead relations, LLM-written rule variants, and tie-breaks inside AutoHD's best-first search.}
+
+\subsection{Heuristics and memory tie-breaks}
+\label{sec:heuristics}
+
+Where a heuristic can be written, it is the stronger warm start. In Blocksworld, the goal-count rule in LATS solves \nBWFixed\% and AutoHD's evolved heuristic \nBWAutohdLATS\%, against \nBWMem\% for the memory. In Game of 24, the rule (\nGFixed\%) also leads the memory, though not significantly ($p_{\mathrm{Holm}}{=}\pGMemFixed$), and AutoHD's heuristic trails it (\nGAutohdLATS\%).
+
+The memory still adds to a heuristic by breaking its ties. With the goal-count rule in Blocksworld, tie-breaks raise success from \nBWFixed\% to \nBWFixedTB\% (\eBWFixedTBFixed{} points, $p_{\mathrm{Holm}}{=}\pBWFixedTBFixed$), winning \wonFixedBW{} tasks over the three seeds and losing \lostFixedBW{} (Figure~\ref{fig:tiebreak}). With AutoHD's heuristic, near its ceiling, the gain is \eBWAutohdTBAutohdLATS{} points with hand-written rules and \eBWAutohdTBLLMAutohdLATS{} with LLM-written ones, not significant. The room comes from ties (Table~\ref{tab:ties}, Appendix~\ref{app:results}): at \tiedFixedBW\% of sampled solvable states the rule's second- and third-best moves tie (AutoHD's heuristic: \tiedAutohdBW\%), so its two proposals are partly an arbitrary pick, which the memory replaces with an ordering; for AutoHD's heuristic, this raises the share of proposals that keep the task solvable from \tieAloneAutohdBW\% to \tieMemAutohdBW\%. In Game of 24, tie-breaks change nothing (\eGFixedTBFixed{} and \eGAutohdTBAutohdLATS{} points).
+
+\subsection{Why the memory helps}
+\label{sec:mechanism}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{tables/mechanism}}
+\caption{Mechanism, on states of cold-LATS test trees, against the exact oracle. Dead-end AUC: how well each scorer ranks solvable states above dead ends, within each progress value, averaged. Coverage: share of reached states the memory has counts for. Last block: at solvable states that cold search expanded; the memory's own proposals, at 500 of them, skip the moves the LLM proposed.}
+\label{tab:mechanism}
+\end{table}
+
+\paragraph{Not by judging states.} Within each number of moves or numbers left, the LLM's own value separates solvable states from dead ends better than the memory in both domains (AUC \aucLlmG{} against \aucMemG{} in Game of 24, \aucLlmBW{} against \aucMemBW{} in Blocksworld; Table~\ref{tab:mechanism}), and in Blocksworld the goal-count rule and AutoHD's heuristic beat both (\aucFixedBW{} and \aucAutohdBW). Where the memory matches, it costs the ranking little: a new child's $Q$, one visit of the LLM value and up to four pseudo-visits of $m$, has AUC \matchQMemBW{} against \matchLlmMemBW{} for the LLM value alone in Blocksworld (\matchQMemG{} against \matchLlmMemG{} in Game of 24). The counted labels are accurate: \labelNoiseBW\% of verified-dead labels in the Blocksworld train trees are in fact solvable (\labelNoiseG\% in Game of 24).
+
+\paragraph{Through its proposals.} In Game of 24, the LLM's proposals keep a solvable task solvable \propLlmG\% of the time and random legal moves \propLegalG\%; the memory's own proposals, which skip the LLM's, do so \propMemG\% of the time. With random proposals and a constant value in place of every LLM call, the memory alone solves \freeMemG\% of the tasks, more than cold LATS with the LLM (Table~\ref{tab:zero}). In Blocksworld, some LLM proposal already keeps the task solvable at \ceilSomeBW\% of expansions, which leaves the memory's proposals less to add (\propMemBW\% of them keep it solvable), yet \attrMemBW\% of the moves on winning paths come from the memory, and \attrSolvedMemBW\% of solved tasks use at least one.
+
+\paragraph{What the memory learned.} \todo{Collaborator C, item 41: the most frequent dead-end and success keys in the Blocksworld memory, drawn as relation graphs (Figure~\ref{fig:learned}, Appendix~\ref{app:results}), with two sentences on what each means in domain terms.}
+
+\paragraph{Where the memory hurts.} \todo{Collaborator C, item 40: calibration of the memory score against the oracle (Figure~\ref{fig:calibration}, Appendix~\ref{app:results}), and the tasks that cold LATS solves but the memory does not (\lostMemBW{} over three seeds, against \wonMemBW{} the other way), with one worked example.}
+
+\subsection{When the LLM writes the rules}
+\label{sec:llmrules}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{tables/synthesis}}
+\caption{Lifting rules from three synthesis seeds, local keys throughout; rules kept by selection in parentheses. Tree AUC: dead-end AUC on held-out source-tree labels, within progress (what selection sees). Memory proposals, at 500 solvable states that cold search expanded: the share that keep the task solvable (\%; $^\ast$: the LLM's own proposals), and the mean score $m$ of those that do and of the dead ends. Exp.: share of expansions spent on children the memory proposed. @30: tasks solved within 30 expansions (\%). Seed 0 is the rule set of Table~\ref{tab:main}.}
+\label{tab:synthesis}
+\end{table}
+
+LLM-written rules are unreliable (Table~\ref{tab:synthesis}). In Game of 24, every one of three synthesis seeds gives a memory that beats cold LATS (\nGMemLLM\%, \nGMemLLMSeedOne\% and \nGMemLLMSeedTwo\%). In Blocksworld, the seeds keep different rules and give \nBWMemLLM\%, \nBWMemLLMSeedOne\% and \nBWMemLLMSeedTwo\%, against \nBWCold\% without a memory and \nBWMem\% with hand-written rules. Seed 1 keeps just blocks not in their goal position and the plain on-top-of relation (Appendix~\ref{app:rules}), and its memory is the best warm start without a heuristic in Blocksworld (exploratory: \eBWMemLLMSeedOneCold{} points against cold LATS, 95\% CI \ciBWMemLLMSeedOneCold).
+
+What separates the rule sets is how the memory scores its own proposals: the legal moves with the highest $m$ that the LLM did not propose, which labelled source nodes rarely include. Rule sets that help score the proposals that keep the task solvable clearly above their dead-end proposals: all three in Game of 24 (about .82 against .41--.49), and in Blocksworld the hand-written rules (\propMSolvableMemBW{} against \propMDeadMemBW) and seed 1 (\propMSolvableMemLLMSeedOneBW{} against \propMDeadMemLLMSeedOneBW). Seeds 0 and 2 in Blocksworld do not (\propMSolvableMemLLMBW{} against \propMDeadMemLLMBW; \propMSolvableMemLLMSeedTwoBW{} against \propMDeadMemLLMSeedTwoBW), so their dead-end proposals take \expShareMemMemLLMBW\% and \expShareMemMemLLMSeedTwoBW\% of all expansions (seed 1: \expShareMemMemLLMSeedOneBW\%). Selection sees none of this: on held-out tree labels, which contain only moves the LLM chose to propose, the three Blocksworld rule sets score alike (AUC \treeAucBWZero, \treeAucBWOne{} and \treeAucBWTwo), as they do against the oracle (\aucMemLLMBW, \aucMemLLMSeedOneBW{} and \aucMemLLMSeedTwoBW).
+
+\subsection{Transfer, scale and robustness}
+\label{sec:generalization}
+
+\todo{Collaborator A (transfer to Countdown), Collaborator B (memory size, learning curve, richer fixed rule) and Michael (plan-length transfer, AutoHD synthesis seeds, cross-model memory, stronger models): one paragraph each, once run (Table~\ref{tab:generalization} and Figure~\ref{fig:learning}, Appendix~\ref{app:results}).}

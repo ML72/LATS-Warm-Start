@@ -1,0 +1,7 @@
+You are judging positions in a block-stacking puzzle. {rules}
+Goal: {goal}
+For each numbered position below, judge whether the goal can still be reached within its moves left.
+Work through the positions in order, briefly. Say "sure" only if you found a plan that fits.
+Then end your reply with the line VERDICTS, followed by one line per position in the form "<index>: sure", "<index>: likely" or "<index>: impossible".
+
+{items}

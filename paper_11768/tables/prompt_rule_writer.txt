@@ -1,0 +1,24 @@
+You are designing a state abstraction for a search agent.
+
+The agent counts, for each abstract state, how often it led to success or to a dead end, and reuses those counts on new tasks. Two states from different tasks should share an abstract state when they are strategically equivalent. So describe how objects relate to the goal and to each other, never their concrete values.
+
+Domain:
+{domain}
+
+Sample states and goals:
+{samples}
+
+Write Python functions, using exactly these signatures:
+  entities(state, goal): list of the objects in the state
+  progress(state, goal): small integer, how far the episode has advanced
+  role_<name>(x, state, goal): True/False or a short label; a property of object x
+  relation_<name>(x, y, state, goal): True/False or a short label; a relation between objects x and y
+
+Write about {n_rules} different role_ and relation_ rules, from simple to more insightful. Rules should help tell states that can still reach the goal from dead ends.
+
+Constraints:
+- Read goal parameters from `goal`. Never hard-code a value from the samples.
+- Labels must come from a small fixed set. Never put concrete values into a label.
+- Use plain Python, plus math, itertools and Fraction if needed. No while loops, classes or I/O.
+
+Reply with one ```python code block and nothing else.

@@ -1,0 +1,183 @@
+\section{Hyperparameters}
+\label{app:hyper}
+
+\begin{table}[!htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lr}
+\toprule
+\multicolumn{2}{l}{\emph{LATS}} \\
+LLM proposals per expansion $k$ & 5 \\
+Expansion budget per task & 30 \\
+$c_{\mathrm{puct}}$; prior mix $\lambda$; $\epsilon$ & 1; 0.5; $10^{-3}$ \\
+Values for sure / likely / impossible / unread & 1 / 0.5 / 0.02 / 0.3 \\
+Value tokens per state (arithmetic / Blocksworld) & 300 / 600 \\
+Reflections shown & last 3 \\
+Temperature: proposals / values, reflections & 0.7 / 0 \\
+\midrule
+\multicolumn{2}{l}{\emph{AST memory}} \\
+Labels a key needs to count & 3 \\
+Base rate $m_0$; smoothing $\kappa$ & 0.5; 2 \\
+Pseudo-visits $\beta$; $n_{\max}$ & 0.5; 4 \\
+Dead-end skeleton: $\mathit{neg} \ge$; $n^0$ & 4; 8 \\
+Memory proposals per expansion & 2 \\
+Tie-break weight $\varepsilon$ & $10^{-4}$ \\
+\midrule
+\multicolumn{2}{l}{\emph{Rule synthesis}} \\
+Drafts (Game of 24 / Blocksworld) & 1 / 3 \\
+Rules requested; kept at most & 12; 6 \\
+Minimum AUC gain to keep a rule & 0.002 \\
+Source tasks: fit / selection / test & 50 / 25 / 25\% \\
+Validation states; labels per rule at most & 300; 12 \\
+\midrule
+\multicolumn{2}{l}{\emph{AutoHD}} \\
+Initial drafts; generations & 4; 3 \\
+Validation tasks; expansion cap & 20; 50 \\
+Time limit per state & 5 ms \\
+\midrule
+\multicolumn{2}{l}{\emph{Heuristics in LATS}} \\
+$n^0$ (alive / dead end) & 4 / 8 \\
+\midrule
+\multicolumn{2}{l}{\emph{Trajectory RAG}} \\
+Solved source tasks retrieved & 3 \\
+\bottomrule
+\end{tabular}}
+\caption{Hyperparameters. The memory's values were set on the Blocksworld development split and on Game of 24; none was tuned on the held-out split. \todo{Sensitivity analysis, TEMP\_WORK\_LEFT.md item 25.}}
+\label{tab:hyper}
+\end{table}
+
+\FloatBarrier
+\section{Cost}
+\label{app:cost}
+
+All comparisons in the main text are at equal expansions; Table~\ref{tab:cost} and Figure~\ref{fig:tokens} compare tokens. In Game of 24 the memory uses fewer tokens per task than cold LATS (\tokGMem{}k against \tokGCold{}k), because solved tasks stop early, and it recovers the \buildTokG{}M tokens of its source trees after about \breakEvenG{} tasks. In Blocksworld it uses more (\tokBWMem{}k against \tokBWCold{}k), since the LLM also judges its proposals, so its \buildTokBW{}M tokens of source trees never pay off in tokens. Heuristics in LATS solve tasks sooner and use \tokBWFixed{}k (goal-count rule) and \tokBWAutohdLATS{}k (AutoHD's heuristic) per Blocksworld task. AutoHD as published makes no value calls and uses \tokBWAutohd{}k, so at equal tokens rather than equal expansions it would rank higher than in Table~\ref{tab:main}.
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{tables/cost}}
+\caption{Thousands of tokens (prompt and completion) per task and per solved task, over three seeds, and the tokens spent building each memory from cold source trees.}
+\label{tab:cost}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{figures/tokens_blocksworld_heldout.pdf}{\includegraphics[width=\linewidth]{figures/tokens_blocksworld_heldout}}{\placeholder{3.5cm}{success against tokens per task}}
+\caption{Held-out Blocksworld: tasks solved within a token budget per task (within 30 expansions), mean over three seeds. A solved task stops searching, so the curve is exact.}
+\label{fig:tokens}
+\end{figure}
+
+\FloatBarrier
+\section{Additional results}
+\label{app:results}
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{tables/ablations}}
+\caption{Ablations: tasks solved within 30 expansions (\%) and the difference to the full memory (points), mean over three seeds. $\dagger$: to be built.}
+\label{tab:ablations}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{figures/dead_ends_blocksworld_heldout.pdf}{\includegraphics[width=\linewidth]{figures/dead_ends_blocksworld_heldout}}{\placeholder{3.5cm}{dead-end AUC by moves left}}
+\IfFileExists{figures/coverage.pdf}{\includegraphics[width=\linewidth]{figures/coverage}}{\placeholder{2.5cm}{coverage by key level}}
+\caption{Top: dead-end AUC by moves left on held-out Blocksworld. Bottom: the finest key level at which the memory matches states that cold search reaches; whole-state keys rarely match in Blocksworld.}
+\label{fig:mechanism}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\linewidth}{!}{\input{tables/ties}}
+\caption{How often a heuristic's two proposals are an arbitrary pick among tied moves, at 500 solvable states that cold search expanded: the share of states where the second- and third-best moves tie, and where that tie mixes solvable moves with dead ends; the share of proposals that keep the task solvable, alone and with memory tie-breaks; and the change in search success.}
+\label{tab:ties}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{figures/tiebreak_tasks_blocksworld_heldout.pdf}{\includegraphics[width=\linewidth]{figures/tiebreak_tasks_blocksworld_heldout}}{\placeholder{3.5cm}{tasks won and lost by tie-breaks}}
+\caption{Held-out Blocksworld: tasks that memory tie-breaks solve and the heuristic alone does not (right), and the reverse (left), per seed, within 30 expansions.}
+\label{fig:tiebreak}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{\input{tables/zero_token}}
+\caption{Zero-token controls: tasks solved within 30 expansions (\%) when random legal moves replace the LLM's proposals and a constant replaces its values, so that only the scorer guides search; mean over five seeds.}
+\label{tab:zero}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{figures/learned_keys.pdf}{\includegraphics[width=\linewidth]{figures/learned_keys}}{\placeholder{4cm}{the memory's most frequent dead-end and success keys (item 41)}}
+\caption{\todo{Collaborator C: caption for the learned keys.}}
+\label{fig:learned}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{figures/calibration.pdf}{\includegraphics[width=\linewidth]{figures/calibration}}{\placeholder{3.5cm}{calibration of the memory score (item 40)}}
+\caption{\todo{Collaborator C: caption for the calibration plot.}}
+\label{fig:calibration}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{tables/generalization}}
+\caption{Transfer, scale and robustness: tasks solved within 30 expansions (\%) and the difference to the reference (points): cold LATS for transfer, the 300-task memory for scale. Rule-synthesis seeds are in Table~\ref{tab:synthesis}. $\dagger$: to be built.}
+\label{tab:generalization}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{figures/learning_curve.pdf}{\includegraphics[width=\linewidth]{figures/learning_curve}}{\placeholder{3.5cm}{learning curve: memories from 10, 30, 100 and 300 source tasks (item 12)}}
+\caption{\todo{Collaborator C: learning-curve caption.}}
+\label{fig:learning}
+\end{figure}
+
+\begin{figure*}[!htbp]
+\centering
+\IfFileExists{figures/anytime_game24.pdf}{\includegraphics[width=\textwidth]{figures/anytime_game24}}{\placeholder{4cm}{anytime curves on Game of 24}}
+\caption{Game of 24: tasks solved within a budget of LLM expansions, mean over three seeds; shading spans the seeds. \todo{Add the other arithmetic suites once run (TEMP\_WORK\_LEFT.md).}}
+\label{fig:anytime_game24}
+\end{figure*}
+
+\FloatBarrier
+\section{Prompts}
+\label{app:prompts}
+
+The Blocksworld prompts of LATS, verbatim; \texttt{\{\}} fields are filled per call. The arithmetic prompts have the same structure. AutoHD as published uses the proposal prompt without reflections.
+
+\lstinputlisting[caption={Proposal prompt (Blocksworld).}]{tables/prompt_propose_blocksworld.txt}
+\lstinputlisting[caption={Value prompt (Blocksworld).}]{tables/prompt_value_blocksworld.txt}
+\lstinputlisting[caption={Rule-writer prompt.}]{tables/prompt_rule_writer.txt}
+
+\FloatBarrier
+\section{Lifting rules}
+\label{app:rules}
+
+\paragraph{Hand-written rules.} \emph{Arithmetic}: entities are the remaining numbers and progress is how many remain. One role labels each number relative to the target $T$: equal to $T$, a fraction, negative, zero, one, a divisor of $T$, a multiple of $T$, or above or below $T$. Relations mark pairs that one operation turns into $T$ (a one-step lookahead), pairs that one operation turns into a divisor of $T$, and equal pairs. \emph{Blocksworld}: entities are the blocks and progress is the moves left. Roles: in its goal position (on its goal support, which is itself in place), \emph{ready} (misplaced, clear, and its goal spot is free and final: a one-move lookahead), clear, on the table, and goal on the table. Directed relations: on, and goal-on. The no-lookahead ablation drops the lookahead rules.
+
+\paragraph{LLM-written rules.} The rules the LLM wrote and greedy selection kept for local keys, verbatim: synthesis seed 0 (the pre-specified rule set) for both domains, and seed 1, the best in Blocksworld (Table~\ref{tab:synthesis}). A \texttt{role\_} or \texttt{relation\_} function that selection dropped is shown only when a kept rule calls it. In Blocksworld, every seed measures progress by the number of blocks in their final position rather than by the moves left. Seed 0 keeps misplaced blocks, blocks above a misplaced block, and only those stacked pairs that the goal forbids; seed 1 keeps misplaced blocks and the plain on-top-of relation, so its graph, like the hand-written one, encodes every stack. Unlike the hand-written rules, neither has a one-move lookahead. In arithmetic, the rules mark pairs that one operation turns into the target.
+
+\lstinputlisting[language=Python, caption={LLM-written rules, Blocksworld, synthesis seed 0 (selected functions).}]{tables/rules_blocksworld_loc.py}
+\lstinputlisting[language=Python, caption={LLM-written rules, Blocksworld, synthesis seed 1 (selected functions).}]{tables/rules_blocksworld_loc_seed1.py}
+\lstinputlisting[language=Python, caption={LLM-written rules, arithmetic, synthesis seed 0 (selected functions).}]{tables/rules_arithmetic_loc.py}
+
+\FloatBarrier
+\section{AutoHD heuristics}
+\label{app:autohd}
+
+The heuristics AutoHD evolved and selected, verbatim.
+
+\lstinputlisting[language=Python, caption={AutoHD heuristic, Blocksworld.}]{tables/autohd_blocksworld.py}
+\lstinputlisting[language=Python, caption={AutoHD heuristic, arithmetic.}]{tables/autohd_arithmetic.py}

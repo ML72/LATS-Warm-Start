@@ -9,7 +9,7 @@ from astsearch.lifting.rules import RuleSet, combined_label
 def test_states_from_different_tasks_share_abstract_keys():
     lifter = WLLifter(ARITHMETIC_RULES)
     a, b = game24([3, 5, 5]), countdown([4, 6, 6], 56)
-    keys_a, keys_b = lifter.keys(a.initial_state(), a), lifter.keys(b.initial_state(), b)
+    keys_a, keys_b = ({lv: lifter.key(env.initial_state(), env, lv) for lv in lifter.levels} for env in (a, b))
     assert keys_a["exact"] != keys_b["exact"]
     assert all(keys_a[level] == keys_b[level] for level in ("wl2", "wl1", "wl0"))
 

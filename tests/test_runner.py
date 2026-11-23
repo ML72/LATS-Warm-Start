@@ -9,7 +9,7 @@ from astsearch.runner import open_run, run_condition, without_tasks, write_atomi
 from astsearch.search.lats import LATSConfig
 
 
-@pytest.mark.parametrize("name", ["ast", "ast_propose", "ast_posonly", "autohd_ast_local_propose"])
+@pytest.mark.parametrize("name", ["ast_local", "ast_propose", "ast_local_posonly_propose", "autohd_ast_local_propose"])
 def test_a_memory_condition_refuses_to_run_without_traces(name, tmp_path, monkeypatch):
     monkeypatch.setattr("astsearch.paths.RESULTS", tmp_path)
     with pytest.raises((ValueError, FileNotFoundError)):
@@ -19,6 +19,24 @@ def test_a_memory_condition_refuses_to_run_without_traces(name, tmp_path, monkey
 def test_rag_refuses_to_run_without_traces():
     with pytest.raises(ValueError):
         run_condition("rag", [game24([3, 8]).task], None, NullLLM(), Run("x"), workers=1)
+
+
+class ProposingLLM(NullLLM):
+    """Proposes the same eight distinct moves at every state, and records its prompts."""
+
+    def __init__(self):
+        self.prompts = []
+
+    def chat(self, messages, **kwargs):
+        self.prompts.append(messages[0]["content"])
+        return "1 + 2\n1 + 3\n1 + 4\n2 + 3\n2 + 4\n3 + 4\n2 * 3\n3 * 4", super().chat(messages)[1]
+
+
+def test_a_condition_can_set_its_own_number_of_llm_proposals():
+    llm = ProposingLLM()
+    trace = run_condition("cold_k7", [game24([1, 2, 3, 4]).task], None, llm, Run("x"), workers=1,
+                          config=LATSConfig(max_expansions=1))[0]
+    assert "Propose 7 different" in llm.prompts[0] and len(trace["nodes"]) == 1 + 7
 
 
 def test_zero_token_controls_replace_the_llm_with_random_proposals():

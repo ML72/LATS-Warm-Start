@@ -2,9 +2,11 @@
 
     python -m experiments.synthesize_rules --suite game24
     python -m experiments.synthesize_rules --suite blocksworld --drafts 3 --score-level loc1 --suffix _loc
+    python -m experiments.synthesize_rules --suite blocksworld --drafts 3 --score-level loc1 --suffix _loc_seed1 --seed 1
 
 Writes results/runs/<run>/rules/<domain><suffix>.json: `ast_llm*` conditions read <domain>.json, rules selected on
 whole-state keys, and `ast_llm_local*` / `ast_llm_loc1*` read <domain>_loc.json, rules selected on local keys.
+`ast_llm_loc1_propose_seed<k>` reads <domain>_loc_seed<k>.json, the same synthesis with --seed k.
 """
 import argparse
 
@@ -22,6 +24,8 @@ def main():
     parser.add_argument("--drafts", type=int, default=1, help="independent LLM drafts; the best rule set wins")
     parser.add_argument("--score-level", default="wl1", help='key level rules are scored with: "loc1" suits large states')
     parser.add_argument("--suffix", default="", help='written to rules/<domain><suffix>.json; "_loc" is what llm_loc reads')
+    parser.add_argument("--seed", type=int, default=0,
+                        help="synthesis seed: the LLM's drafts, the fit/selection/test split and the sampled states")
     parser.add_argument("--workers", type=int, default=32, help="for the train trees, if they are not made yet")
     parser.add_argument("--run", help="results/runs/<run>, by default the suite's")
     args = parser.parse_args()
@@ -33,7 +37,8 @@ def main():
     path = run.rules / f"{make_env(traces[0]['task']).domain}{args.suffix}.json"
     if path.exists():
         raise SystemExit(f"{path} exists, and `ast_llm*` traces in this run depend on it. Use a new --run.")
-    rules = synthesize_rules(llm, traces, SynthesisConfig(drafts=args.drafts, score_level=args.score_level))
+    rules = synthesize_rules(llm, traces, SynthesisConfig(drafts=args.drafts, score_level=args.score_level,
+                                                          seed=args.seed))
     rules.save(path)
     for name, outcome in rules.report.items():
         print(f"{name}: {outcome}")
