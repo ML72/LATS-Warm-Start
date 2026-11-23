@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import diagrams  # noqa: E402  (paper_11768/scripts/diagrams.py, next to this script)
+from make_tables import on  # noqa: E402  (trace names of memory conditions on Countdown)
 from astsearch.metrics import success_at_budget  # noqa: E402
 from astsearch.paths import Run  # noqa: E402
 from experiments.analyze import Traces  # noqa: E402
@@ -74,7 +75,7 @@ def anytime(suite: str) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(FULL, 2.7), sharey=True, layout="constrained")
     for ax, (title, conditions) in zip(axes, PANELS):
         for condition in conditions:
-            runs = seeds(suite, condition)
+            runs = seeds(suite, on(condition, suite))
             if not runs:
                 continue
             label, color, style = STYLE[condition]
@@ -273,7 +274,7 @@ def local_key() -> None:
 def main():
     diagrams.main()
     local_key()
-    for suite in ("blocksworld_heldout", "game24"):
+    for suite in ("blocksworld_heldout", "game24", "game24_tot", "countdown", "countdown_large"):
         anytime(suite)
     tokens("blocksworld_heldout")
     dead_ends("blocksworld_heldout")
