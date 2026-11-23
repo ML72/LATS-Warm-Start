@@ -101,8 +101,17 @@ def train_trees(name: str, llm, run: Run, workers: int) -> list[dict]:
 
 
 def memory_trees(source: str, test: list[dict], llm, run: Run, workers: int) -> list[dict]:
-    """The train trees of a memory source, without any of the test tasks."""
+    """The train trees of a memory source, without any of the test tasks. `<source>@<N>` keeps the trees of the
+    source's first N distinct train tasks, for the learning curve; train trees are stored in train-split order."""
+    source, _, size = source.partition("@")
     if source not in SOURCES:
         raise SystemExit(f"unknown memory source {source!r}; choose from {sorted(SOURCES)}")
-    return without_tasks([t for name in SOURCES[source] for t in train_trees(name, llm, run, workers)], test)
+    trees = without_tasks([t for name in SOURCES[source] for t in train_trees(name, llm, run, workers)], test)
+    if size:
+        first = list(dict.fromkeys(task_id(t["task"]) for t in trees))[:int(size)]
+        if len(first) < int(size):
+            raise SystemExit(f"memory source {source!r} has {len(first)} train tasks, fewer than {size}")
+        keep = set(first)
+        trees = [t for t in trees if task_id(t["task"]) in keep]
+    return trees
 

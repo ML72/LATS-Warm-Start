@@ -80,3 +80,20 @@ def test_seed_traces_skip_conditions_that_extend_the_name(tmp_path, monkeypatch)
 def test_without_tasks_removes_test_puzzles_from_a_memory():
     traces = [{"task": game24([1, 2, 3, 4]).task}, {"task": game24([4, 3, 2, 1]).task}, {"task": game24([5, 6, 7, 8]).task}]
     assert without_tasks(traces, [game24([2, 1, 4, 3]).task]) == traces[2:]
+
+
+def test_a_sized_memory_source_keeps_the_first_train_tasks(tmp_path, monkeypatch):
+    import json
+
+    from experiments.suites import memory_trees
+
+    monkeypatch.setattr("astsearch.paths.RESULTS", tmp_path)
+    run = Run("x")
+    run.traces.mkdir(parents=True)
+    tasks = [game24([1, 2, 3, n]).task for n in (4, 5, 6, 7, 8)]
+    traces = [{"task": t, "nodes": []} for t in (tasks[0], tasks[0], tasks[1], tasks[2], tasks[3], tasks[4])]
+    (run.traces / "game24_train_cold_s0.jsonl").write_text("".join(json.dumps(t) + "\n" for t in traces))
+    assert memory_trees("game24@2", [], None, run, 1) == traces[:3]
+    assert len(memory_trees("game24", [], None, run, 1)) == 6
+    with pytest.raises(SystemExit):
+        memory_trees("game24@6", [], None, run, 1)
