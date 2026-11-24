@@ -23,7 +23,7 @@ Table~\ref{tab:main} gives success within 30 expansions, Figure~\ref{fig:anytime
 
 On \textbf{held-out Blocksworld}, the gain is smaller and not significant after correction: \nBWMem\% against \nBWCold\% (\eBWMemCold{} points, 95\% CI \ciBWMemCold, $p{=}\prawBWMemCold$, $p_{\mathrm{Holm}}{=}\pBWMemCold$). It is as large against two random proposals (\eBWMemRand{}), smaller against seven LLM proposals (\eBWMemKseven{}), and late: the memory trails cold LATS within 10 expansions (\nBWMemTen\% against \nBWColdTen\%) and leads from 20 on. Trajectory RAG solves \nBWRag\% and AutoHD as published \nBWAutohd\%. With the pre-specified LLM-written rules (synthesis seed 0), the memory fails: \nBWMemLLM\% ($p_{\mathrm{Holm}}{=}\pBWMemLLMCold$ against cold LATS); rules from other synthesis seeds do far better or also fail (\S\ref{sec:llmrules}).
 
-\todo{Collaborator A: one paragraph on the ToT split, Countdown and Countdown 5--6 once run: does the Game-of-24 memory transfer, and does any heuristic saturate the arithmetic suites?}
+On the \textbf{other arithmetic suites} (all comparisons exploratory), the memory raises success on the ToT split from \nToTCold\% to \nToTMem\% (\eToTMemCold{} points, 95\% CI \ciToTMemCold) and on Countdown from \nCDCold\% to \nCDMem\% (\eCDMemCold{} points, 95\% CI \ciCDMemCold). The Countdown memory counts Game-of-24 trees, and it does about as well as one built from Countdown's own train trees (\nCDMemInDomain\%), so it transfers. On Countdown 5--6, where states are larger, the gain shrinks to \eCDLMemCold{} points (\nCDLMem\% against \nCDLCold\%; 95\% CI \ciCDLMemCold, $p{=}\prawCDLMemCold$). No heuristic saturates these suites, though on the ToT split the fixed rule (\nToTFixed\%) and AutoHD's heuristic in LATS (\nToTAutohdLATS\%) come close and solve about as many tasks as the memory. On Countdown both lead it (\nCDFixed\% and \nCDAutohdLATS\%). On Countdown 5--6, the fixed rule adds no detectable gain over cold LATS (\eCDLFixedCold{} points, 95\% CI \ciCDLFixedCold), while AutoHD's heuristic adds \eCDLAutohdLATSCold{} (95\% CI \ciCDLAutohdLATSCold). Memory tie-breaks do not raise the fixed rule on either Countdown suite (\nCDFixedTB\% against \nCDFixed\%, and \nCDLFixedTB\% against \nCDLFixed\%).
 
 \begin{table}[t]
 \centering
@@ -39,7 +39,9 @@ On \textbf{held-out Blocksworld}, the gain is smaller and not significant after 
 
 Table~\ref{tab:ablations} (Appendix~\ref{app:results}) removes parts of the memory. Extra breadth helps by itself in Game of 24 (\eGRandCold{} points for two random proposals, \eGKsevenCold{} for seven LLM proposals), but less than the memory's choice of moves; in Blocksworld it does little (\nBWRand\% and \nBWKseven\%). Local and whole-state keys do about equally well in Game of 24 (\nGMem\% and \nGWhole\%), where small states recur. In Blocksworld, whole-state keys match almost none of the states cold search reaches, so the whole-state memory is cold LATS in all but name (\nBWWhole\%); local keys match \covLocalBW\% (Figure~\ref{fig:mechanism}), and the local memory leads the whole-state one by \eBWMemWhole{} points ($p{=}\prawBWMemWhole$, $p_{\mathrm{Holm}}{=}\pBWMemWhole$).
 
-\todo{Collaborator B (Blocksworld) and Collaborator A (Game of 24): one paragraph on the remaining ablations: prior versus proposals, abstraction, dead-end statistics, lookahead relations, LLM-written rule variants, and tie-breaks inside AutoHD's best-first search.}
+In Game of 24 (exploratory), the gain comes from the memory's proposals. Proposals without the prior solve \nGMemProp\% (\eGMemPropCold{} points against cold LATS, 95\% CI \ciGMemPropCold), while the prior without proposals solves \nGMemPrior\%, no detectable difference from cold LATS (95\% CI \ciGMemPriorCold). Exact states without abstraction still help (\nGExact\%; \eGExactCold{} points, 95\% CI \ciGExactCold) but stay below local keys (\nGMem\%). Neither dead-end statistics nor lookahead relations are needed here: without them the memory solves \nGPosOnly\% and \nGNoLook\%.
+
+\todo{Collaborator B (Blocksworld): the remaining ablations on held-out Blocksworld: prior versus proposals, abstraction, dead-end statistics, lookahead relations, LLM-written rule variants, and tie-breaks inside AutoHD's best-first search.}
 
 \subsection{Heuristics and memory tie-breaks}
 \label{sec:heuristics}
@@ -87,4 +89,7 @@ What separates the rule sets is how the memory scores its own proposals: the leg
 \subsection{Transfer, scale and robustness}
 \label{sec:generalization}
 
-\todo{Collaborator A (transfer to Countdown), Collaborator B (memory size, learning curve, richer fixed rule) and Michael (plan-length transfer, AutoHD synthesis seeds, cross-model memory, stronger models): one paragraph each, once run (Table~\ref{tab:generalization} and Figure~\ref{fig:learning}, Appendix~\ref{app:results}).}
+% Collaborator A: transfer to Countdown.
+A Game-of-24 memory transfers to Countdown: it solves \nCDMem\%, about as many tasks as a memory from Countdown's own trees (\nCDMemInDomain\%), against \nCDCold\% without a memory; on Countdown 5--6 the gain is smaller (\nCDLMem\% against \nCDLCold\%; Table~\ref{tab:generalization}).
+
+\todo{Collaborator B (memory size, learning curve, richer fixed rule) and Michael (plan-length transfer, AutoHD synthesis seeds, cross-model memory, stronger models): one paragraph each, once run (Table~\ref{tab:generalization} and Figure~\ref{fig:learning}, Appendix~\ref{app:results}).}
