@@ -118,6 +118,33 @@ def tokens(suite: str) -> None:
     save(fig, f"tokens_{suite}")
 
 
+def learning_curve() -> None:
+    """Success within 30 expansions against the number of source tasks the memory counts: memories from the first 10, 30
+    and 100 train tasks (`<source>@<N>`) and from all of them, with cold LATS as a dashed line; bars span the seeds."""
+    curves = [("blocksworld_heldout", "blocksworld", 300, "Blocksworld", BLUE),
+              ("game24", "game24", 150, "Game of 24", ORANGE)]
+    if not any(seeds(suite, f"ast_local_propose_from_{source}@10") for suite, source, *_ in curves):
+        return
+    fig, ax = plt.subplots(figsize=(COLUMN, 2.3), layout="constrained")
+    for suite, source, n_train, label, color in curves:
+        points = [(n, f"ast_local_propose_from_{source}@{n}") for n in (10, 30, 100)] + [(n_train, "ast_local_propose")]
+        x, values = zip(*[(n, [100 * success_at_budget(t, [30])[0] for t in seeds(suite, c)])
+                          for n, c in points if seeds(suite, c)])
+        mean = np.array([np.mean(v) for v in values])
+        spread = [mean - [min(v) for v in values], [max(v) for v in values] - mean]
+        ax.errorbar(x, mean, yerr=spread, color=color, marker="o", capsize=2, label=label)
+        cold = seeds(suite, "cold")
+        if cold:
+            ax.axhline(np.mean([100 * success_at_budget(t, [30])[0] for t in cold]), color=color, ls="--", lw=1,
+                       label=f"{label}, cold")
+    ax.set(xscale="log", xlabel="Source tasks in the memory", ylabel="Tasks solved (%)", ylim=(0, 100))
+    ax.set_xticks([10, 30, 100, 300], labels=["10", "30", "100", "300"])
+    ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize="x-small", loc="lower center", ncols=2)
+    save(fig, "learning_curve")
+
+
 def dead_ends(suite: str) -> None:
     """How well each scorer separates solvable states from dead ends, by moves left."""
     path = Run(SUITES[suite].run).diagnostics
@@ -280,6 +307,7 @@ def main():
     dead_ends("blocksworld_heldout")
     tiebreak_tasks("blocksworld_heldout")
     coverage()
+    learning_curve()
 
 
 if __name__ == "__main__":
