@@ -104,7 +104,7 @@ The runs behind the paper, one per line. Run each search line with `--seeds 0 1 
 11. Blocksworld memory from tasks with short optimal plans (5-6 moves) on tasks with long ones (8-9) *(to build: a split by plan length)*
 
 **Scale**
-12. Memory learning curve: memories from 10, 30, 100 and 300 source tasks *(to build: a source-size option)*
+12. Memory learning curve: memories from the first 10, 30 and 100 source tasks, `ast_local_propose:<source>@<N>` (e.g. `ast_local_propose:blocksworld@10`), against all of them
 13. Memory size, 300 against 600 train tasks, with a fixed and a growing label threshold (Blocksworld): `ast_local_propose:more ast_local_propose_support:more ast_llm_loc1_propose:more ast_llm_loc1_propose_support:more`
 14. Stronger models: the main comparison with `--model <id> --run <new run>`, one stronger open model and one frontier model
 
@@ -118,7 +118,7 @@ The runs behind the paper, one per line. Run each search line with `--seeds 0 1 
 21. As many LLM proposals as LATS and the memory make together: `cold_k7`
 22. LLM-written rules on whole-state keys and on the full local chain: `ast_llm_propose`, `ast_llm_local_propose`
 23. Memory tie-breaks in AutoHD's best-first search: `autohd_ast_local`
-24. Oracle labels instead of tree-derived labels, as an upper bound *(to build)*
+24. Oracle labels instead of tree-derived labels, as an upper bound: `ast_local_propose_oracle`
 25. Sensitivity to the warm-start hyperparameters (pseudo-count scale and cap, λ, proposals per expansion) on a validation split *(to build)*
 
 **Further baselines** *(to build)*
@@ -139,9 +139,9 @@ The runs behind the paper, one per line. Run each search line with `--seeds 0 1 
 36. How often a heuristic's proposals are a pick among tied moves, and whether memory tie-breaks keep more of them solvable: `--sections ties`
 37. Zero-token controls, random proposals instead of the LLM's: `--sections llm_free` (on Blocksworld each worker needs about 1 GB of RAM; cap them with `--workers`)
 38. Tokens to build a memory against tokens it saves: `--sections amortization`
-39. Success against tokens instead of expansions *(to build)*
-40. Calibration of the memory score, and the tasks where the memory hurt *(to build)*
-41. What the memory learned: its most frequent dead-end and success keys, drawn as relation graphs *(to build)*
+39. Success against tokens instead of expansions: `tokens()` in `paper_11768/scripts/make_figures.py`
+40. Calibration of the memory score, and the tasks where the memory hurt: `--sections calibration`
+41. What the memory learned: its best-supported dead-end and success keys, drawn as moves: `python paper_11768/scripts/learned_keys.py`, which `make_figures.py` also runs
 42. Figure 1, the method overview: `python paper_11768/scripts/diagrams.py`, which `make_figures.py` also runs
 
 **If time allows** *(to build)*

@@ -34,6 +34,11 @@ COMPARISONS = [
     ("ast_local_propose_from_game24", "heur_propose"), ("ast_local_propose_from_game24", "autohd"),
     ("ast_llm_loc1_propose_from_game24", "autohd"),
     ("heur_ast_local_propose_from_game24", "heur_propose"), ("autohd_ast_local_propose_from_game24", "autohd_propose"),
+    # ablations against the full memory, transfer against an in-domain memory, a richer rule against tie-breaks
+    ("ast_local_propose_only", "ast_local_propose"), ("ast_local", "ast_local_propose"),
+    ("ast_local_posonly_propose", "ast_local_propose"), ("ast_local_nolook_propose", "ast_local_propose"),
+    ("ast_local_propose_oracle", "ast_local_propose"), ("ast_local_propose_from_game24", "ast_local_propose"),
+    ("heur_ready_propose", "heur_ast_local_propose"),
 ]
 # The primary family, fixed before the final runs: the comparisons the paper's claims rest on, at the full budget, on the
 # confirmatory Blocksworld split and on Game of 24, Holm-corrected within each suite.

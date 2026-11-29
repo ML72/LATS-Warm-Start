@@ -34,6 +34,7 @@ class Condition:
     proposers: tuple[tuple[str, int], ...] = ()     # ("memory" | "random", actions added per expansion)
     search: str = "lats"                # "lats" | "best_first" (AutoHD's search: no LLM values)
     k: int | None = None                # LLM proposals per expansion, if not the suite's
+    labels: str = "tree"                # "tree" | "oracle": what an AST memory counts (oracle: an upper bound)
 
 
 PROPOSE = (("memory", 2),)
@@ -60,6 +61,7 @@ CONDITIONS = {
     "ast_local_posonly_propose": Condition(memory="ast", levels=LOCAL_LEVELS, use_negative=False, proposers=PROPOSE),
     "ast_local_nolook_propose": Condition(memory="ast", levels=LOCAL_LEVELS, drop_rules=("lookahead",), proposers=PROPOSE),
     "ast_exact_propose": Condition(memory="ast", levels=("exact",), proposers=PROPOSE),     # no abstraction at all
+    "ast_local_propose_oracle": Condition(memory="ast", levels=LOCAL_LEVELS, proposers=PROPOSE, labels="oracle"),
     # ... with a label threshold that grows with the memory: 1% of source tasks (3 at 300 tasks, 6 at 600)
     "ast_local_propose_support": Condition(memory="ast", levels=LOCAL_LEVELS, proposers=PROPOSE, min_support=0.01),
     "ast_llm_loc1_propose_support": Condition(memory="ast", rules="llm_loc", levels=LOCAL_LLM, proposers=PROPOSE,
@@ -108,12 +110,25 @@ def _heuristic(kind: str, domain: str, run: Run):
 def build_ast_memory(condition: Condition, domain: str, traces: list[dict] | None, run: Run) -> ASTMemory:
     if not traces:
         raise ValueError("an AST memory needs traces; without them this condition would silently run cold")
-    drops = [name for rule in condition.drop_rules for name in (LOOKAHEAD[domain] if rule == "lookahead" else (rule,))]
+    if condition.labels == "oracle":
+        traces = [_oracle_labelled(t) for t in traces]
+    drops =[name for rule in condition.drop_rules for name in (LOOKAHEAD[domain] if rule == "lookahead" else (rule,))]
     rules = load_rules(condition.rules, domain, run).without(*drops)
     tasks = len({task_id(t["task"]) for t in traces})
     min_count = max(condition.min_count, round(condition.min_support * tasks))
     config = ASTConfig(use_negative=condition.use_negative, min_count=min_count)
     return ASTMemory.from_traces(traces, WLLifter(rules, condition.levels), config)
+
+
+def _oracle_labelled(trace: dict) -> dict:
+    """A copy of a trace in which every node with a tree label (non-terminal, success-below or verified-dead) takes the
+    oracle's label instead, so that a memory counts the same nodes with their true labels."""
+    def relabel(n: dict) -> dict:
+        if n["terminal"] or not (n["success_below"] or n["verified_dead"]):
+            return n
+        return {**n, "success_below": n["oracle_solvable"], "verified_dead": not n["oracle_solvable"]}
+
+    return {**trace, "nodes": [relabel(n) for n in trace["nodes"]]}
 
 
 def build_proposers(condition: Condition, memory, seed: int) -> list:

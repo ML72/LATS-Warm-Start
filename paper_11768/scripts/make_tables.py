@@ -33,7 +33,6 @@ OUT = ROOT / "paper_11768" / "tables"
 X = r"\XXX{}"
 SUITE_ORDER = ["game24", "game24_tot", "countdown", "countdown_large", "blocksworld_heldout"]
 SOURCE = {"countdown": "game24", "countdown_large": "game24"}   # suites whose memories count another suite's trees
-DAGGER = r"$^\dagger$"   # a condition whose code is still to be written (TEMP_WORK_LEFT.md)
 
 # Short codes for the macros in numbers.tex: \nBWMem is the success of ast_local_propose on held-out Blocksworld.
 SUITE_CODES = {"blocksworld_heldout": "BW", "game24": "G", "game24_tot": "ToT", "countdown": "CD", "countdown_large": "CDL"}
@@ -46,7 +45,7 @@ CODES = {"cold": "Cold", "cold_random2": "Rand", "cold_k7": "Kseven", "rag": "Ra
          "ast_local": "MemPrior", "ast_local_propose_only": "MemProp", "ast_exact_propose": "Exact",
          "ast_local_posonly_propose": "PosOnly", "ast_local_nolook_propose": "NoLook", "ast_llm_propose": "LLMWhole",
          "ast_llm_local_propose": "LLMLocal", "autohd_ast_local": "AutohdTBBF", "ast_local_propose_oracle": "Oracle",
-         "heur_ready_propose": "FixedReady", "rot": "Rot", "wlclf_propose": "WLclf", "valuemodel_propose": "ValueModel"}
+         "heur_ready_propose": "FixedReady"}
 # Trace names quoted as stored, with their memory source: (suite, trace name)
 RAW = {"nCDMemInDomain": ("countdown", "ast_local_propose"),
        "nBWMemMore": ("blocksworld_heldout", "ast_local_propose_from_more"),
@@ -120,13 +119,13 @@ def pvalue(p: float | None) -> str:
     return "$<$.001" if p < 0.001 else f"{p:.3f}".lstrip("0")
 
 
-def cell(suite: str, condition: str, budget: int = 30, sd: bool = True) -> str:
+def cell(suite: str, condition: str, budget: int = 30, sd: bool = True, bold: bool = False) -> str:
     result = success(suite, condition, budget)
     if result is None:
         return X
     mean, spread, n = result
     note = r"\,{\scriptsize$\pm$" + f"{100 * spread:.1f}" + "}" if sd and n > 1 else ""
-    return pct(mean) + note + (r"$^{" + str(n) + "}$" if n not in (0, 3) else "")
+    return (rf"\textbf{{{pct(mean)}}}" if bold else pct(mean)) + note + (r"$^{" + str(n) + "}$" if n not in (0, 3) else "")
 
 
 def write(name: str, text: str) -> None:
@@ -171,9 +170,6 @@ MAIN_ROWS = [
         ("cold_random2", r"\quad + 2 random proposals"),
         ("cold_k7", r"\quad + 2 more LLM proposals ($k{=}7$)"),
         ("rag", "Trajectory RAG"),
-        ("rot", "Textual tree memory (RoT-style)" + DAGGER),
-        ("wlclf_propose", "WL classifier on tree labels" + DAGGER),
-        ("valuemodel_propose", "Value model on tree labels" + DAGGER),
         ("autohd", "AutoHD as published"),
     ]),
     ("AST memory (ours)", [
@@ -190,14 +186,24 @@ MAIN_ROWS = [
 ]
 
 
-PRIMARY_ONLY = {"cold_random2", "cold_k7", "rot", "wlclf_propose", "valuemodel_propose"}   # game24, blocksworld_heldout only
-
-
-def main_cell(suite: str, condition: str) -> str:
-    return "--" if condition in PRIMARY_ONLY and suite not in ("game24", "blocksworld_heldout") else cell(suite, condition)
+PRIMARY_ONLY = {"cold_random2", "cold_k7"}   # run on game24 and blocksworld_heldout only
 
 
 def main_table() -> None:
+    """Success within 30 expansions per method and suite; the best entry of each column, as printed, in bold."""
+    def shown(suite: str, condition: str) -> bool:
+        return condition not in PRIMARY_ONLY or suite in ("game24", "blocksworld_heldout")
+
+    rates = {(s, c): success(s, c) for s in SUITE_ORDER for _, rows in MAIN_ROWS for c, _ in rows if shown(s, c)}
+    best = {s: max((round(100 * r[0], 1) for (t, _), r in rates.items() if t == s and r), default=None)
+            for s in SUITE_ORDER}
+
+    def entry(suite: str, condition: str) -> str:
+        if not shown(suite, condition):
+            return "--"
+        result = rates[suite, condition]
+        return cell(suite, condition, bold=result is not None and round(100 * result[0], 1) == best[suite])
+
     lines = [r"\begin{tabular}{lccccc}", r"\toprule",
              r" & \multicolumn{4}{c}{Arithmetic puzzles} & Blocksworld \\",
              r"\cmidrule(lr){2-5} \cmidrule(lr){6-6}",
@@ -205,7 +211,7 @@ def main_table() -> None:
     for group, rows in MAIN_ROWS:
         lines += [r"\midrule", rf"\multicolumn{{6}}{{l}}{{\emph{{{group}}}}} \\"]
         for condition, label in rows:
-            lines.append(label + " & " + " & ".join(main_cell(s, condition) for s in SUITE_ORDER) + r" \\")
+            lines.append(label + " & " + " & ".join(entry(s, condition) for s in SUITE_ORDER) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     write("main_results", "\n".join(lines))
 
@@ -225,6 +231,12 @@ PRIMARY_NAMES = {
 }
 
 
+# Exploratory comparisons between two conditions that the text quotes (experiments/analyze.py computes them)
+EXPLORATORY = [("ast_local_propose_only", "ast_local_propose"), ("ast_local", "ast_local_propose"),
+               ("ast_local_posonly_propose", "ast_local_propose"), ("ast_local_nolook_propose", "ast_local_propose"),
+               ("ast_local_propose_oracle", "ast_local_propose"), ("heur_ready_propose", "heur_ast_local_propose")]
+
+
 def primary_table() -> None:
     lines = [r"\begin{tabular}{lcrcr}", r"\toprule",
              r" & \multicolumn{2}{c}{Blocksworld held-out} & \multicolumn{2}{c}{Game of 24} \\",
@@ -242,21 +254,19 @@ def primary_table() -> None:
     write("primary", "\n".join(lines))
 
 
-ABLATIONS = [
-    ("ast_local_propose", "Full memory (local keys, prior and proposals)"),
-    ("ast_propose", "Whole-state keys instead of local keys"),
-    ("ast_local", "Prior only, no memory proposals"),
-    ("ast_local_propose_only", "Memory proposals only, no prior"),
-    ("ast_exact_propose", "Exact states only, no abstraction"),
-    ("ast_local_posonly_propose", "No dead-end statistics"),
-    ("ast_local_nolook_propose", "No lookahead relations"),
-    ("ast_llm_propose", "LLM-written rules, whole-state keys"),
-    ("ast_llm_local_propose", "LLM-written rules, full local chain"),
-    ("ast_llm_loc1_propose", "LLM-written rules, local keys (main)"),
-    ("ast_local_propose_oracle", "Oracle labels instead of tree labels" + DAGGER),
-    ("cold_random2", "No memory, 2 random proposals"),
-    ("cold_k7", "No memory, 2 more LLM proposals"),
-    ("cold", "No memory (cold LATS)"),
+ABLATIONS = [   # (condition, label, rule below): differences are to the full memory
+    ("ast_local_propose", "Full memory", True),
+    ("ast_propose", "Whole-state keys", False),
+    ("ast_exact_propose", "Exact states, no abstraction", False),
+    ("ast_local", "Prior only, no proposals", False),
+    ("ast_local_propose_only", "Proposals only, no prior", False),
+    ("ast_local_posonly_propose", "No dead-end statistics", False),
+    ("ast_local_nolook_propose", "No lookahead relations", False),
+    ("ast_local_propose_oracle", "Oracle labels", True),
+    ("ast_llm_propose", "LLM rules, whole-state keys", False),
+    ("ast_llm_local_propose", "LLM rules, full local chain", False),
+    ("ast_llm_loc1_propose", "LLM rules, local keys (main)", True),
+    ("cold", "No memory (cold LATS)", True),
 ]
 
 
@@ -265,7 +275,7 @@ def ablation_table() -> None:
              r" & \multicolumn{2}{c}{Game of 24} & \multicolumn{2}{c}{Blocksworld} \\",
              r"\cmidrule(lr){2-3} \cmidrule(lr){4-5}",
              r"Variant & @30 & $\Delta$ & @30 & $\Delta$ \\", r"\midrule"]
-    for condition, label in ABLATIONS:
+    for condition, label, rule in ABLATIONS:
         parts = []
         for suite in ("game24", "blocksworld_heldout"):
             mine, full = success(suite, condition), success(suite, "ast_local_propose")
@@ -273,21 +283,18 @@ def ablation_table() -> None:
                 X if mine is None or full is None else signed(mine[0] - full[0]))
             parts += [cell(suite, condition, sd=False), delta]
         lines.append(label + " & " + " & ".join(parts) + r" \\")
-        if condition in ("ast_local_propose", "ast_local_propose_oracle"):
+        if rule:
             lines.append(r"\midrule")
-    lines += [r"\midrule", r"AutoHD as published & " + " & ".join(
-        f"{cell(s, 'autohd', sd=False)} & " for s in ("game24", "blocksworld_heldout")).rstrip("& ") + r" \\"]
     parts = []
     for suite in ("game24", "blocksworld_heldout"):
         mine, base = success(suite, "autohd_ast_local"), success(suite, "autohd")
         parts += [cell(suite, "autohd_ast_local", sd=False), X if mine is None or base is None else signed(mine[0] - base[0])]
-    lines += [r"\quad + memory tie-breaks in its best-first search & " + " & ".join(parts) + r" \\",
-              r"\bottomrule", r"\end{tabular}"]
+    lines += [r"AutoHD as published & " + " & & ".join(cell(s, "autohd", sd=False) for s in ("game24", "blocksworld_heldout"))
+              + r" & \\", r"\quad + memory tie-breaks & " + " & ".join(parts) + r" \\", r"\bottomrule", r"\end{tabular}"]
     write("ablations", "\n".join(lines))
 
 
-SCORERS = [("llm", "LLM value"), ("ast_local_propose", "Memory, local keys"),
-           ("ast_llm_loc1_propose", "Memory, LLM-written rules"), ("heur_propose", "Fixed rule"),
+SCORERS = [("llm", "LLM value"), ("ast_local_propose", "Memory, local keys"), ("heur_propose", "Fixed rule"),
            ("autohd_propose", "AutoHD heuristic")]
 
 
@@ -309,8 +316,7 @@ def mechanism_table() -> None:
         values = [within_progress_auc(diagnostics(s, "dead_ends"), scorer) for s in suites]
         lines.append(rf"\quad {label} & " + " & ".join(X if v is None else f"{v:.3f}".lstrip("0") for v in values) + r" \\")
     lines += [r"\multicolumn{3}{l}{\emph{States search reaches that the memory has counts for (\%)}} \\"]
-    for name, label in (("ast_local_propose", "Local keys"), ("ast_propose", "Whole-state keys"),
-                        ("ast_llm_loc1_propose", "Local keys, LLM-written rules")):
+    for name, label in (("ast_local_propose", "Local keys"), ("ast_propose", "Whole-state keys")):
         values = [diagnostics(s, "coverage").get(name, {}).get("matched") for s in suites]
         lines.append(rf"\quad {label} & " + " & ".join(pct(v, 1 if v is not None and v < 0.01 else 0) for v in values)
                      + r" \\")
@@ -320,10 +326,8 @@ def mechanism_table() -> None:
                        ("some_llm_proposal_solvable", "Some LLM proposal keeps it solvable")):
         values = [diagnostics(s, "ceiling").get(key) for s in suites]
         lines.append(rf"\quad {label} & " + " & ".join(pct(v, 0) for v in values) + r" \\")
-    for name, label in (("ast_local_propose", "Memory proposals that keep it solvable"),
-                        ("ast_llm_loc1_propose", r"\quad with LLM-written rules")):
-        values = [diagnostics(s, "proposals").get(name, {}).get("solvable") for s in suites]
-        lines.append(rf"\quad {label} & " + " & ".join(pct(v, 0) for v in values) + r" \\")
+    values = [diagnostics(s, "proposals").get("ast_local_propose", {}).get("solvable") for s in suites]
+    lines.append(r"\quad Memory proposals that keep it solvable & " + " & ".join(pct(v, 0) for v in values) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     write("mechanism", "\n".join(lines))
 
@@ -448,7 +452,6 @@ GENERALIZATION = [  # (group, label, suite, condition, baseline): success @30, a
     ("Transfer", "Countdown: in-domain memory", "countdown", "ast_local_propose", "cold"),
     ("Transfer", r"\quad Game-of-24 memory", "countdown", "ast_local_propose_from_game24", "cold"),
     ("Transfer", r"Countdown 5--6: Game-of-24 memory", "countdown_large", "ast_local_propose_from_game24", "cold"),
-    ("Transfer", r"Blocksworld: short-plan memory on long plans" + DAGGER, "blocksworld_long", "ast_local_propose_from_short", "cold"),
     ("Scale", "Memory from 600 train tasks, fixed threshold", "blocksworld_heldout", "ast_local_propose_from_more", "ast_local_propose"),
     ("Scale", r"\quad growing threshold", "blocksworld_heldout", "ast_local_propose_support_from_more", "ast_local_propose"),
     ("Scale", r"\quad LLM-written rules, fixed threshold", "blocksworld_heldout", "ast_llm_loc1_propose_from_more", "ast_llm_loc1_propose"),
@@ -477,12 +480,7 @@ def generalization_table() -> None:
         mine, base = raw_success(suite, condition), raw_success(suite, baseline)
         lines.append(f"{label} & {X if mine is None else pct(mine[0])} & "
                      f"{X if mine is None or base is None else signed(mine[0] - base[0])} \\\\")
-    lines += [r"\midrule", r"\multicolumn{3}{l}{\emph{Robustness}} \\",
-              r"AutoHD synthesis, 3 synthesis seeds" + DAGGER + r" & " + X + r" & " + X + r" \\",
-              r"Memory from another model's trees & " + X + r" & " + X + r" \\",
-              r"Stronger open model (" + X + r") & " + X + r" & " + X + r" \\",
-              r"Frontier model (" + X + r") & " + X + r" & " + X + r" \\",
-              r"\bottomrule", r"\end{tabular}"]
+    lines += [r"\bottomrule", r"\end{tabular}"]
     write("generalization", "\n".join(lines))
 
 
@@ -518,14 +516,13 @@ def listings() -> None:
     from astsearch.lifting.synthesis import WRITER_PROMPT
     texts = {"prompt_propose_blocksworld.txt": PROMPTS.propose, "prompt_value_blocksworld.txt": PROMPTS.value,
              "prompt_rule_writer.txt": WRITER_PROMPT}
-    for domain in ("blocksworld", "arithmetic"):
-        run = Run(domain)
-        rules, heuristic = run.rules / f"{domain}_loc.json", run.heuristics / f"{domain}.json"
-        texts[f"rules_{domain}_loc.py"] = selected_source(rules) if rules.exists() else "# not synthesized yet"
-        seed1 = run.rules / f"{domain}_loc_seed1.json"     # the best Blocksworld rule set (Table tab:synthesis)
-        texts[f"rules_{domain}_loc_seed1.py"] = selected_source(seed1) if seed1.exists() else "# not synthesized yet"
-        texts[f"autohd_{domain}.py"] = (json.loads(heuristic.read_text(encoding="utf-8"))["source"]
-                                        if heuristic.exists() else "# not synthesized yet")
+    run = Run("blocksworld")
+    for suffix in ("_loc", "_loc_seed1"):      # the pre-specified rule set, and the best one (Table tab:synthesis)
+        rules = run.rules / f"blocksworld{suffix}.json"
+        texts[f"rules_blocksworld{suffix}.py"] = selected_source(rules) if rules.exists() else "# not synthesized yet"
+    heuristic = run.heuristics / "blocksworld.json"
+    texts["autohd_blocksworld.py"] = (json.loads(heuristic.read_text(encoding="utf-8"))["source"]
+                                      if heuristic.exists() else "# not synthesized yet")
     OUT.mkdir(parents=True, exist_ok=True)
     for name, text in texts.items():
         (OUT / name).write_text(ascii_only(text.strip()) + "\n", encoding="utf-8")
@@ -575,6 +572,13 @@ def numbers() -> None:
             macros[f"e{s}{c}Cold"] = X if row is None else signed(row["effect"])
             macros[f"ci{s}{c}Cold"] = ci(row)
             macros[f"praw{s}{c}Cold"] = X if row is None else pvalue(row["p"])
+    for suite, s in SUITE_CODES.items():     # exploratory comparisons between two conditions, uncorrected p
+        tests = stored(SUITES[suite].run, "analysis").get("significance", {})
+        pairs = [(CODES[a] + CODES[b], f"{on(a, suite)} vs {on(b, suite)}") for a, b in EXPLORATORY]
+        for name, pair in pairs + [("Transfer", "ast_local_propose_from_game24 vs ast_local_propose")]:
+            row = tests.get(f"{suite}/{pair}@30")
+            macros[f"e{s}{name}"], macros[f"ci{s}{name}"] = X if row is None else signed(row["effect"]), ci(row)
+            macros[f"praw{s}{name}"] = X if row is None else pvalue(row["p"])
     for suite in ("blocksworld_heldout", "game24"):     # the primary family, Holm-corrected within it
         s = SUITE_CODES[suite]
         for a, b in PRIMARY:
@@ -614,9 +618,6 @@ def numbers() -> None:
             value = within_progress_auc(diagnostics(suite, "dead_ends"), scorer)
             macros[f"auc{code}{s}"] = X if value is None else f"{value:.2f}".lstrip("0")
         macros[f"freeMem{s}"] = pct(diagnostics(suite, "llm_free").get("ast_local_propose", {}).get("@30"))
-        matched = diagnostics(suite, "dead_ends").get("matched", {}).get("ast_local_propose", {})
-        for key, word in (("llm", "Llm"), ("fresh_q", "Q")):
-            macros[f"match{word}Mem{s}"] = X if matched.get(key) is None else f"{matched[key]:.2f}".lstrip("0")
         for name, code in (("ast_llm_loc1_propose", "MemLLM"), ("ast_llm_loc1_propose_seed1", "MemLLMSeedOne"),
                            ("ast_llm_loc1_propose_seed2", "MemLLMSeedTwo")):
             search = stored(SUITES[suite].run, "analysis").get("attribution", {}).get(suite, {}).get(name, {}).get("search", {})
@@ -635,6 +636,23 @@ def numbers() -> None:
             macros[f"tied{code}{s}"] = pct(row.get("tied_at_cut"), 0)
             macros[f"tieAlone{code}{s}"] = pct(row.get("proposals_solvable_alone"))
             macros[f"tieMem{code}{s}"] = pct(row.get("proposals_solvable_tiebreak"))
+        calibration = diagnostics(suite, "calibration")
+        for name, code in (("ast_local_propose", "Mem"), ("ast_llm_loc1_propose", "MemLLM")):
+            row = calibration.get(name, {})
+            macros[f"ece{code}{s}"] = X if row.get("ece") is None else f"{row['ece']:.2f}".lstrip("0")
+            macros[f"skelSolv{code}{s}"] = pct(row.get("skeleton", {}).get("solvable_share"))
+            bins = row.get("bins", [])      # the top bin: m in [0.9, 1]
+            binned = sum(b["states"] for b in bins)
+            macros[f"topBinShare{code}{s}"] = pct(bins[-1]["states"] / binned, 0) if binned else X
+            macros[f"topBinSolv{code}{s}"] = pct(bins[-1]["solvable_share"], 0) if binned else X
+        tasks = calibration.get("tasks", {})
+        for key, word in (("lost", "lost"), ("gained", "won")):
+            counts = tasks.get(key)
+            macros[f"{word}SeedsMem{s}"] = X if not counts else ", ".join(map(str, counts[:-1])) + f" and {counts[-1]}"
+        paths = tasks.get("first_dead_end_on_path")
+        macros[f"deadPathMem{s}"] = X if paths is None else str(sum(v for k, v in paths.items() if k != "none"))
+        for key, word in (("llm_unmatched", "Unmatched"), ("memory", "Memory")):
+            macros[f"deadPath{word}Mem{s}"] = X if paths is None else str(paths.get(key, 0))
         tally = stored(SUITES[suite].run, "analysis").get("attribution", {}).get(suite, {}).get("ast_local_propose", {})
         macros[f"attrMem{s}"] = pct(tally["moves_from_memory"] / tally["moves"], 0) if tally.get("moves") else X
         macros[f"attrSolvedMem{s}"] = (pct(tally["solved_with_a_non_llm_move"] / tally["solved"], 0)

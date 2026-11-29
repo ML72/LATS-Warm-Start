@@ -14,6 +14,8 @@
                 and the score the memory gives them
   llm_free      zero-token controls: the LLM's proposals replaced by random ones and its values by a constant
   amortization  tokens spent building a memory against tokens it saves per task
+  calibration   how often states the memory scores m are solvable, by bins of m; and the tasks the memory loses and
+                gains against cold LATS, per seed
 
 The oracle is used here only, never by search, memory or synthesis. Results go to results/runs/<run>/diagnostics.json.
 """
@@ -31,7 +33,7 @@ from astsearch.conditions import CONDITIONS, build_memory, build_proposers, with
 from astsearch.envs import make_env
 from astsearch.lifting import load_rules
 from astsearch.llm import NullLLM
-from astsearch.metrics import auc, success_at_budget, summarize
+from astsearch.metrics import auc, success_at_budget, summarize, task_id
 from astsearch.paths import Run
 from astsearch.runner import load_traces, stored_config, without_tasks, write_atomic
 from astsearch.search.best_first import BestFirst
@@ -98,7 +100,7 @@ def nodes(traces: list[dict]):
 
 def dead_ends(s: Suite) -> dict:
     scorers = s.scorers()
-    rows = {"y": [], "progress": [], "llm": [], **{name: [] for name in scorers}, **{f"{name}_n0": [] for name in scorers}}
+    rows = {"y": [], "progress": [], "llm": [], **{name: [] for name in scorers}}
     for env, state, parent, n in nodes(s.cold):
         if n["llm_value"] is None:
             continue
@@ -108,7 +110,6 @@ def dead_ends(s: Suite) -> dict:
         for name, scorer in scorers.items():
             hit = scorer.lookup(state, env, parent=parent)
             rows[name].append(0.5 if hit is None else hit.m)
-            rows[f"{name}_n0"].append(0.0 if hit is None else hit.n0)
     table = {k: np.array(v, float) for k, v in rows.items()}
     groups = {"pooled": np.ones(len(table["y"]), bool)}
     groups |= {f"progress_{int(p)}": table["progress"] == p for p in sorted(set(table["progress"]))}
@@ -117,23 +118,6 @@ def dead_ends(s: Suite) -> dict:
     for label, select in groups.items():
         out[label] = {"states": int(select.sum()), "solvable_share": float(table["y"][select].mean()),
                       **{name: auc(table["y"][select], table[name][select]) for name in ("llm", *scorers)}}
-    out["matched"] = {name: _matched(table, name) for name in scorers if name.startswith("ast")}
-    return out
-
-
-def _matched(table: dict, name: str) -> dict:
-    """On the states a memory matches, within-progress AUC of the LLM value, of the memory's m, and of the Q a fresh
-    child starts with in warm-started LATS: one visit of the LLM value and n0 pseudo-visits of m."""
-    hit = table[f"{name}_n0"] > 0
-    q = (table["llm"] + table[f"{name}_n0"] * table[name]) / (1 + table[f"{name}_n0"])
-    out = {"states": int(hit.sum())}
-    for key, score in (("llm", table["llm"]), ("memory", table[name]), ("fresh_q", q)):
-        total = weight = 0.0
-        for p in set(table["progress"][hit]):
-            select = hit & (table["progress"] == p)
-            if len(set(table["y"][select])) == 2:
-                total, weight = total + auc(table["y"][select], score[select]) * select.sum(), weight + select.sum()
-        out[key] = total / weight if weight else None
     return out
 
 
@@ -309,7 +293,79 @@ def amortization(s: Suite) -> dict:
     return out
 
 
-SECTIONS = {f.__name__: f for f in (dead_ends, labels, ceiling, coverage, ties, proposals, llm_free, amortization)}
+CALIBRATION_BINS = 10
+
+
+def _first_dead_end(trace: dict) -> str:
+    """Who proposed the first unsolvable state on the most-visited path from the root (the child with the most visits
+    at each depth): "memory", "llm_unmatched" (an LLM proposal the memory had no counts for), "llm_matched", or "none"
+    if the path stays solvable."""
+    children = {}
+    for n in trace["nodes"]:
+        if n["parent"] is not None:
+            children.setdefault(n["parent"], []).append(n)
+    node = next(n for n in trace["nodes"] if n["parent"] is None)
+    while node["id"] in children:
+        node = max(children[node["id"]], key=lambda c: c["n"])
+        if not node["oracle_solvable"]:
+            return node["source"] if node["source"] != "llm" else "llm_matched" if node["mem"] else "llm_unmatched"
+    return "none"
+
+
+def calibration(s: Suite) -> dict:
+    """On states of cold test trees, the oracle's solvable share per equal-width bin of the memory's m, with dead-end
+    skeletons apart and the expected calibration error (ECE) over the binned states. Then the test tasks that cold LATS
+    solves within the full budget and the memory does not (lost), and the reverse (gained), per seed."""
+    states, out = list(nodes(s.cold)), {}
+    for name in ("ast_local_propose", "ast_llm_loc1_propose"):
+        try:
+            memory = s.scorer(name)
+        except FileNotFoundError:      # LLM-written rules not synthesized in this run
+            continue
+        unmatched, skeleton, bins = 0, [], [[] for _ in range(CALIBRATION_BINS)]
+        for env, state, parent, n in states:
+            hit = memory.lookup(state, env, parent=parent)
+            if hit is None:
+                unmatched += 1
+            elif hit.dead:
+                skeleton.append(n["oracle_solvable"])
+            else:
+                bins[min(int(hit.m * CALIBRATION_BINS), CALIBRATION_BINS - 1)].append((hit.m, n["oracle_solvable"]))
+        rows = [{"lo": i / CALIBRATION_BINS, "hi": (i + 1) / CALIBRATION_BINS, "states": len(b),
+                 "mean_m": float(np.mean([m for m, _ in b])) if b else None,
+                 "solvable_share": float(np.mean([y for _, y in b])) if b else None} for i, b in enumerate(bins)]
+        binned = sum(r["states"] for r in rows)
+        out[name] = {"states": len(states), "unmatched": unmatched, "bins": rows,
+                     "ece": sum(r["states"] / binned * abs(r["mean_m"] - r["solvable_share"]) for r in rows if r["states"])
+                     if binned else None,
+                     "skeleton": {"states": len(skeleton), "solvable_share": float(np.mean(skeleton)) if skeleton else None}}
+        print(name, {k: v for k, v in out[name].items() if k != "bins"}, flush=True)
+
+    def solved(traces: list[dict]) -> set[str]:
+        return {task_id(t["task"]) for t in traces if t["solved"] and t["expansions_to_solve"] <= BUDGETS[-1]}
+
+    def by_seed(condition: str) -> dict:
+        return {int(p.stem.rsplit("_s", 1)[1]): load_traces([p]) for p in s.run.seed_traces(f"{s.suite.name}_test_{condition}")}
+
+    cold, memory = by_seed("cold"), by_seed("ast_local_propose")
+    seeds = sorted(cold.keys() & memory.keys())
+    lost, gained, lost_seeds, first_dead = [], [], Counter(), Counter()
+    for seed in seeds:
+        a, b = solved(cold[seed]), solved(memory[seed])
+        lost.append(len(a - b))
+        gained.append(len(b - a))
+        lost_seeds.update(a - b)
+        first_dead.update(_first_dead_end(t) for t in memory[seed] if task_id(t["task"]) in a - b)
+    index = {task_id(t): i for i, t in enumerate(s.test)}
+    out["tasks"] = {"seeds": seeds, "lost": lost, "gained": gained,
+                    "lost_in_two_seeds": sorted(index[t] for t, k in lost_seeds.items() if k >= 2),
+                    "first_dead_end_on_path": dict(first_dead)}
+    print(out["tasks"], flush=True)
+    return out
+
+
+SECTIONS = {f.__name__: f for f in (dead_ends, labels, ceiling, coverage, ties, proposals, llm_free, amortization,
+                                    calibration)}
 
 
 def main():

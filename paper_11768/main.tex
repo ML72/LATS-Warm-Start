@@ -16,11 +16,9 @@
 \usepackage{listings}
 \usepackage{placeins}   % \FloatBarrier keeps each appendix section's floats inside it
 
-% Placeholders. Every \XXX{} is a number that does not exist yet; every \todo{} is text still to write.
-% TEMP_WORK_LEFT.md says who fills which. Numbers come from tables/numbers.tex, which
-% scripts/make_tables.py regenerates from the results; never type a result into the text by hand.
+% Numbers come from tables/numbers.tex, which scripts/make_tables.py regenerates from the results; never type a
+% result into the text by hand. \XXX{} marks a number whose results do not exist yet, \placeholder a missing figure.
 \newcommand{\XXX}{\textcolor{red}{XXX}}
-\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\placeholder}[2]{\fbox{\parbox[c][#1][c]{0.95\linewidth}{\centering\small\textcolor{red}{Placeholder: #2}}}}
 
 \newcommand{\method}{AST-MCTS}
@@ -32,10 +30,10 @@
 \title{Don't Throw the Tree Away: Warm-Starting LLM Tree Search\\ with Cross-Task Search Statistics}
 
 \author{
-  \textbf{Michael Li}\textsuperscript{*} \quad \textbf{\XXX{}}\textsuperscript{*} \quad \textbf{\XXX{}}\textsuperscript{*}
-  \quad \textbf{\XXX{}}\textsuperscript{*} \\
+  \textbf{Michael Li}\textsuperscript{*} \quad \textbf{Hsuan-Hao Lin}\textsuperscript{*} \quad
+  \textbf{Hunter Lin}\textsuperscript{*} \quad \textbf{Keyu He}\textsuperscript{*} \\
   Carnegie Mellon University \\
-  \texttt{\{ml7, \XXX{}, \XXX{}, \XXX{}\}@andrew.cmu.edu} \\
+  \texttt{\{ml7, hsuanhal, hunterl, keyuh\}@andrew.cmu.edu} \\
   \textsuperscript{*}Equal contribution.
 }
 

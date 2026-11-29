@@ -38,11 +38,9 @@ COLUMN, FULL = 3.0, 6.3     # ACL column and text widths, inches
 STYLE = {
     "cold": ("LATS, cold start", GRAY, "-"),
     "cold_k7": ("LATS, $k{=}7$ LLM proposals", GRAY, "--"),
-    "cold_random2": ("LATS + 2 random proposals", GRAY, ":"),
     "ast_local_propose": ("AST memory, hand-written rules", BLUE, "-"),
     "ast_llm_loc1_propose": ("AST memory, LLM rules, synthesis seed 0", BLUE, "--"),
     "ast_llm_loc1_propose_seed1": ("AST memory, LLM rules, synthesis seed 1", BLUE, ":"),
-    "ast_propose": ("AST memory, whole-state keys", BLUE, ":"),
     "rag": ("Trajectory RAG", PURPLE, "-"),
     "autohd": ("AutoHD as published", RED, "-."),
     "heur_propose": ("Fixed rule in LATS", ORANGE, "--"),
@@ -92,6 +90,33 @@ def anytime(suite: str) -> None:
     fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncols=3, fontsize="small", frameon=False)
     axes[0].set_ylabel("Tasks solved (%)")
     save(fig, f"anytime_{suite}")
+
+
+ARITHMETIC = [("game24", "Game of 24"), ("game24_tot", "ToT split"), ("countdown", "Countdown"),
+              ("countdown_large", "Countdown 5–6")]
+ARITHMETIC_CONDITIONS = ["cold", "rag", "autohd", "ast_llm_loc1_propose", "ast_local_propose", "heur_propose",
+                         "autohd_propose"]
+
+
+def anytime_arithmetic() -> None:
+    """The arithmetic suites side by side: share of tasks solved within b expansions, mean over seeds."""
+    suites = [(suite, name) for suite, name in ARITHMETIC if seeds(suite, "cold")]
+    if not suites:
+        return
+    fig, axes = plt.subplots(1, len(suites), figsize=(FULL, 2.3), sharey=True, layout="constrained", squeeze=False)
+    for ax, (suite, name) in zip(axes[0], suites):
+        for condition in ARITHMETIC_CONDITIONS:
+            runs = seeds(suite, on(condition, suite))
+            if runs:
+                label, color, style = STYLE[condition]
+                curve = np.mean([success_at_budget(t, BUDGETS) for t in runs], axis=0) * 100
+                ax.plot(BUDGETS, curve, color=color, ls=style, label=label.replace(", synthesis seed 0", ""))
+        ax.set(xlabel="LLM expansions", xlim=(1, 30), ylim=(0, 100))
+        ax.set_title(name, fontsize="medium")
+        ax.grid(alpha=0.3)
+    axes[0, 0].set_ylabel("Tasks solved (%)")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4, fontsize="small", frameon=False)
+    save(fig, "anytime_arithmetic")
 
 
 def tokens(suite: str) -> None:
@@ -145,55 +170,27 @@ def learning_curve() -> None:
     save(fig, "learning_curve")
 
 
-def dead_ends(suite: str) -> None:
-    """How well each scorer separates solvable states from dead ends, by moves left."""
+def calibration(suite: str) -> None:
+    """Reliability diagram of the memory's score m (hand-written rules) against the oracle, on states of cold test trees:
+    one point per bin of m, with marker area proportional to its states, and the dead-end skeletons apart at m = 0."""
     path = Run(SUITES[suite].run).diagnostics
-    table = json.loads(path.read_text(encoding="utf-8")).get(suite, {}).get("dead_ends") if path.exists() else None
+    table = (json.loads(path.read_text(encoding="utf-8")).get(suite, {}).get("calibration", {}).get("ast_local_propose")
+             if path.exists() else None)
     if not table:
         return
-    groups = sorted((k for k in table if k.startswith("progress_") and table[k]["states"] >= 30),
-                    key=lambda k: int(k.split("_")[1]))
-    x = [int(k.split("_")[1]) for k in groups]
-    fig, ax = plt.subplots(figsize=(COLUMN, 2.3), layout="constrained")
-    for key, label, color, style in [("llm", "LLM value", GRAY, "-"), ("ast_local_propose", "AST memory", BLUE, "-"),
-                                     ("heur_propose", "Fixed rule", ORANGE, "--"),
-                                     ("autohd_propose", "AutoHD heuristic", RED, "--")]:
-        y = [table[g].get(key) for g in groups]
-        if all(v is None for v in y):
-            continue
-        ax.plot(x, [np.nan if v is None else v for v in y], color=color, ls=style, marker="o", label=label)
-    ax.axhline(0.5, color="k", lw=0.8, ls=":")
-    ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
-    ax.set(xlabel="Moves left", ylabel="Dead-end AUC", ylim=(0.4, 1.0))
+    bins, skeleton = [b for b in table["bins"] if b["states"]], table["skeleton"]
+    area = 300 / max([b["states"] for b in bins] + [skeleton["states"]])    # points^2 per state
+    fig, ax = plt.subplots(figsize=(COLUMN, 2.4), layout="constrained")
+    ax.plot([0, 1], [0, 100], color="k", ls=":", lw=0.8)
+    ax.scatter([b["mean_m"] for b in bins], [100 * b["solvable_share"] for b in bins], s=[area * b["states"] for b in bins],
+               color=BLUE, alpha=0.8, label="states by score bin")
+    if skeleton["states"]:
+        ax.scatter([0], [100 * skeleton["solvable_share"]], s=area * skeleton["states"], color=BLUE, marker="X",
+                   label="dead-end skeletons")
+    ax.set(xlabel="Memory score $m$", ylabel="Solvable states (%)", xlim=(-0.05, 1.05), ylim=(-5, 105))
     ax.grid(alpha=0.3)
-    ax.legend(fontsize="x-small")
-    save(fig, f"dead_ends_{suite}")
-
-
-def coverage() -> None:
-    """Which key level the memory matches at, for states that cold search reaches."""
-    rows = []
-    for suite in ("game24", "blocksworld_heldout"):
-        path = Run(SUITES[suite].run).diagnostics
-        table = json.loads(path.read_text(encoding="utf-8")).get(suite, {}).get("coverage", {}) if path.exists() else {}
-        for name, keys in (("ast_propose", "whole"), ("ast_local_propose", "local")):
-            if name in table:
-                rows.append((f"{'BW' if 'blocks' in suite else 'G24'}, {keys}", table[name]["by_level"]))
-    if not rows:
-        return
-    levels = [("exact", "exact state"), ("2", "depth 2"), ("1", "depth 1"), ("0", "depth 0")]
-    shades = plt.get_cmap("Blues")(np.linspace(0.85, 0.35, len(levels)))
-    fig, ax = plt.subplots(figsize=(COLUMN, 0.35 * len(rows) + 0.9), layout="constrained")
-    for i, (label, by_level) in enumerate(rows):
-        left = 0.0
-        for (suffix, name), shade in zip(levels, shades):
-            share = 100 * sum(v for k, v in by_level.items() if k != "None" and k.endswith(suffix))
-            ax.barh(i, share, left=left, color=shade, edgecolor="white", label=name if i == 0 else None)
-            left += share
-    ax.set(yticks=range(len(rows)), yticklabels=[r[0] for r in rows], xlim=(0, 100), xlabel="States matched (%)")
-    ax.invert_yaxis()
-    fig.legend(fontsize="x-small", ncols=4, loc="outside lower center", frameon=False)
-    save(fig, "coverage")
+    ax.legend(fontsize="x-small", loc="upper left", markerscale=0.5)
+    save(fig, "calibration")
 
 
 def tiebreak_tasks(suite: str) -> None:
@@ -285,9 +282,9 @@ def local_key() -> None:
     def moves(n: int) -> str:
         return f"{n} move{'s' * (n != 1)} left"
 
-    height = 1 + max(len(x) for s in (parent, state) for x in shown(s.stacks))
+    height = 0.1 + max(len(x) for s in (parent, state) for x in shown(s.stacks))
     width = 1.2 * max(len(shown(s.stacks)) for s in (parent, state))
-    fig, axes = plt.subplots(1, 2, figsize=(COLUMN, 2.2), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(COLUMN, 1.7), layout="constrained")
     titles = (f"before\n{moves(parent.moves_left)}", f"after: {block} onto {dest}\n{hit.neg} dead ends, 0 successes")
     for ax, s, title in zip(axes, (parent, state), titles):
         home = {b for b, ok in in_place(s.stacks, support(env.goal_stacks)).items() if ok}
@@ -301,13 +298,14 @@ def local_key() -> None:
 def main():
     diagrams.main()
     local_key()
-    for suite in ("blocksworld_heldout", "game24", "game24_tot", "countdown", "countdown_large"):
-        anytime(suite)
+    anytime("blocksworld_heldout")
+    anytime_arithmetic()
     tokens("blocksworld_heldout")
-    dead_ends("blocksworld_heldout")
     tiebreak_tasks("blocksworld_heldout")
-    coverage()
     learning_curve()
+    calibration("blocksworld_heldout")
+    import learned_keys     # paper_11768/scripts/learned_keys.py imports this module, so not at the top
+    learned_keys.main()
 
 
 if __name__ == "__main__":

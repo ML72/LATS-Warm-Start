@@ -45,6 +45,19 @@ def test_positive_only_memory_never_flags_dead_ends():
     assert memory.lookup(env.initial_state(), env) is None
 
 
+def test_an_oracle_labelled_memory_counts_a_wrong_dead_end_label_as_a_success():
+    from astsearch.conditions import CONDITIONS, build_ast_memory
+    from astsearch.paths import Run
+    env = game24([3, 5, 5])
+    fake = trace(env, "3 5 5", False, 4)
+    fake["nodes"] = [{**n, "oracle_solvable": True} for n in fake["nodes"]]
+    key = f"exact|{env.exact_key(env.initial_state())}"
+    oracle = build_ast_memory(CONDITIONS["ast_local_propose_oracle"], "arithmetic", [fake], Run("x"))
+    tree = build_ast_memory(CONDITIONS["ast_local_propose"], "arithmetic", [fake], Run("x"))
+    assert oracle.stats[key] == [4, 0] and tree.stats[key] == [0, 4]
+    assert not fake["nodes"][0]["success_below"]       # the input trace is left as it was
+
+
 def test_heuristic_decides_two_number_states_exactly():
     heuristic = RelationHeuristic(ARITHMETIC_RULES)
     env = game24([3, 8])
