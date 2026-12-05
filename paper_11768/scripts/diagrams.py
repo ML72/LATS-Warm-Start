@@ -240,7 +240,7 @@ def method_overview():
 
     # 3. lifting
     rbox(ax, x2, y0, w2, 0.72)
-    block_title(ax, x2 + 0.07, y0 + 0.59, 3, "Lift every labelled node")
+    block_title(ax, x2 + 0.07, y0 + 0.59, 3, "Lift every labeled node")
     yc = y0 + 0.285
     px = [x2 + 0.3, x2 + 0.98, x2 + 1.66]
     status_dot(ax, px[0], yc + 0.03, "pos", r=0.065)
@@ -290,7 +290,7 @@ def method_overview():
     steps = [
         ("Select", [(AST, 0.5, "PUCT with\nmemory prior and\npseudo-visits")]),
         ("Expand", [(LLM, 0.24, "LLM proposes"), (AST, 0.24, "memory adds")]),
-        ("Evaluate", [(LLM, 0.24, r"LLM value $v$"), (AST, 0.24, r"memory $m,\ n_0$")]),
+        ("Evaluate", [(LLM, 0.24, r"LLM value $v$"), (AST, 0.24, r"memory $m,\ n^0$")]),
         ("Update", [(MUTED, 0.24, "rollout, backprop"), (LLM, 0.24, "reflect on failure")]),
     ]
     centres = []
@@ -328,7 +328,7 @@ def method_overview():
     text(ax, 3.9, ybus + 0.075, r"lookup with $\phi_\ell$", FS_SMALL, INK2)
 
     legend(ax, fig, [(swatch(LLM), "LLM"), (swatch(AST), "AST memory"), (dot("pos"), "success below"),
-                     (dot("neg"), "verified dead"), (dot("open"), "unlabelled")], 0.08)
+                     (dot("neg"), "verified dead"), (dot("open"), "unlabeled")], 0.08)
     return fig
 
 

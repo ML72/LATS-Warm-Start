@@ -1,23 +1,21 @@
 \section*{Limitations}
 
-\paragraph{Domains.} We test two synthetic, fully observed, deterministic domains with exact simulators, crisp goals and frequent dead ends. Partially observed or text-based environments, where states are harder to lift into relation graphs, and domains with few dead ends remain untested.
+\paragraph{Domains.} We test two synthetic, fully observed, and deterministic domains with exact simulators, crisp goals, and frequent dead ends. Our findings may not hold in partially observed or text-based environments, where states are harder to lift into relation graphs, or in domains with few dead ends.
 
-\paragraph{Models, baselines and budget.} We use one open model and one budget of 30 expansions; a stronger model may leave less for a memory to add. We do not compare against scorers trained on the same tree labels, such as a WL classifier or a small value model, or against a textual tree memory \citep{hui2024rot}. Comparisons are at equal expansions; at equal tokens, AutoHD as published, which makes no value calls, would rank higher (Appendix~\ref{app:cost}).
+\paragraph{Models, baselines, and budget.} We use one open model and one budget of 30 expansions, and a stronger model may leave less for a memory to add. We do not compare against scorers trained on the same tree labels, such as a WL classifier or a small value model, or against a textual tree memory such as RoT \citep{hui2024rot}. Furthermore, all comparisons are at equal expansions; at equal tokens, AutoHD as published, which makes no value calls, would rank higher (Appendix~\ref{app:cost}).
 
-\paragraph{Labels and abstraction.} Tree-derived labels are sometimes wrong and over-represent success (\S\ref{sec:mechanism}), and moves the LLM never proposes are never counted. LLM-written rules vary across synthesis runs; we repeated rule synthesis but not AutoHD's. Hyperparameters were set on the development split and Game of 24, without a sensitivity analysis.
+\paragraph{Labels and abstraction.} Tree-derived labels are sometimes wrong and over-represent success (\S\ref{sec:mechanism}), and moves that the LLM never proposes are never counted. LLM-written rules vary across synthesis runs, and we repeated rule synthesis but not AutoHD's heuristic synthesis. We set hyperparameters on the development split and Game of 24, without a sensitivity analysis.
 
-\paragraph{Statistics.} Three seeds and 100 test tasks per suite give confidence intervals of several points, and only the primary family is corrected for multiple comparisons.
+\paragraph{Statistics.} Three seeds and 100 test tasks per suite give CIs several points wide, and only the primary family is Holm-corrected.
 
 \section*{Ethical Considerations}
 
-\paragraph{Executing LLM-written code.} The method and AutoHD run LLM-written Python in a sandbox that restricts imports and forbids I/O, \texttt{while} loops, classes and private attributes; it guards against accidents, not malice, so agents with real tool access need isolation with time and memory limits.
+\paragraph{Executing LLM-written code.} Both our method and AutoHD run LLM-written Python in a sandbox that restricts imports and forbids I/O, \texttt{while} loops, classes, and private attributes. It guards against accidents rather than malice, so agents with real tool access would need stronger isolation, with time and memory limits.
 
-\paragraph{Agents that act.} A memory that makes search cheaper makes acting agents more capable, toward harmful goals as readily as benign ones. It adds no capability the search could not reach, and its human-readable counts are easier to inspect and edit than text memories or weights: a safeguard, not a substitute for oversight.
+\paragraph{Agents that act.} A memory that makes search cheaper also makes acting agents more capable, toward harmful goals as readily as benign ones. However, it adds no capability that search could not reach on its own, and its human-readable counts are easier to inspect than text memories or weights, a safeguard, not a substitute for oversight.
 
-\paragraph{Data, privacy and compute.} All tasks are synthetic or public puzzles \citep{yao2023tree}, with no personal data or human annotation. In deployment, search trees could contain user data; counts over abstract keys reveal less than logged trajectories, but rules that refer to sensitive attributes could leak them. All runs used \$\spendTotal{} of API calls to a 31B open-weights model, with every reply cached.
-
-\paragraph{Use of AI assistants.} We used Claude Code (Anthropic) to help implement and test code, run experiments and analyses, and draft and edit this report. The authors directed the work, reviewed all code, results and text, and checked every reference against its publisher's or arXiv page.
+\paragraph{Data and privacy.} All tasks are synthetic or public puzzles \citep{yao2023tree}, with no personal data or human annotation. In deployment, search trees could contain user data. Counts over abstract keys reveal less than logged trajectories, but rules that refer to sensitive attributes could leak them.
 
 \section*{Team Member Contributions}
 
-All authors contributed equally. Michael Li led the method and its implementation, Hsuan-Hao Lin the arithmetic experiments, Hunter Lin the Blocksworld experiments, and Keyu He the diagnostic analyses; all shaped the analysis and writing.
+All authors contributed equally. Michael Li led the method and its implementation, Hsuan-Hao Lin the arithmetic experiments, Hunter Lin the Blocksworld experiments, and Keyu He the diagnostic analyses. All authors shaped the analysis and writing. Claude Code (Anthropic) helped with code, experiments, and writing; the authors directed the work and checked all code, results, text, and references.

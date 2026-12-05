@@ -22,7 +22,7 @@ Base rate $m_0$; smoothing $\kappa$ & 0.5; 2 \\
 Pseudo-visits $\beta$; $n_{\max}$ & 0.5; 4 \\
 Dead-end skeleton: $\mathit{neg} \ge$; $n^0$ & 4; 8 \\
 Memory proposals per expansion & 2 \\
-Tie-break weight $\varepsilon$ & $10^{-4}$ \\
+Tie-break weight $\delta$ & $10^{-4}$ \\
 \midrule
 \multicolumn{2}{l}{\emph{Rule synthesis}} \\
 Drafts (Game of 24 / Blocksworld) & 1 / 3 \\
@@ -43,7 +43,7 @@ $n^0$ (alive / dead end) & 4 / 8 \\
 Solved source tasks retrieved & 3 \\
 \bottomrule
 \end{tabular}}
-\caption{Hyperparameters. The memory's values were set on the Blocksworld development split and on Game of 24; none was tuned on the held-out split.}
+\caption{Hyperparameters. Unread: the value used when no verdict can be parsed. The memory's values were set on the Blocksworld development split and on Game of 24; none was tuned on the held-out split.}
 \label{tab:hyper}
 \end{table}
 
@@ -51,7 +51,7 @@ Solved source tasks retrieved & 3 \\
 \section{Cost}
 \label{app:cost}
 
-All comparisons in the main text are at equal expansions; Table~\ref{tab:cost} and Figure~\ref{fig:tokens} compare tokens. In Game of 24 the memory uses fewer tokens per task than cold LATS (\tokGMem{}k against \tokGCold{}k), because solved tasks stop early, and it recovers the \buildTokG{}M tokens of its source trees after about \breakEvenG{} tasks. In Blocksworld it uses more (\tokBWMem{}k against \tokBWCold{}k), since the LLM also judges its proposals, so its \buildTokBW{}M tokens of source trees never pay off in tokens. Heuristics in LATS solve tasks sooner and use \tokBWFixed{}k (goal-count rule) and \tokBWAutohdLATS{}k (AutoHD's heuristic) per Blocksworld task. AutoHD as published makes no value calls and uses \tokBWAutohd{}k, so at equal tokens rather than equal expansions it would rank higher than in Table~\ref{tab:main}.
+All comparisons in the main text are at equal expansions, while Table~\ref{tab:cost} and Figure~\ref{fig:tokens} compare tokens. In Game of 24, the memory uses fewer tokens per task than cold LATS (\tokGMem{}k against \tokGCold{}k), because solved tasks stop early, and it recovers the \buildTokG{}M tokens of its source trees after about \breakEvenG{} tasks. In Blocksworld, it uses more (\tokBWMem{}k against \tokBWCold{}k), since the LLM also judges the memory's proposals, so its \buildTokBW{}M tokens of source trees never pay off in tokens. Heuristics in LATS solve tasks sooner and use \tokBWFixed{}k (goal-count rule) and \tokBWAutohdLATS{}k (AutoHD's heuristic) tokens per Blocksworld task. AutoHD as published makes no value calls and uses only \tokBWAutohd{}k, so at equal tokens rather than equal expansions, it would rank higher than in Table~\ref{tab:main}.
 
 \begin{table}[!htbp]
 \centering
@@ -107,7 +107,7 @@ All comparisons in the main text are at equal expansions; Table~\ref{tab:cost} a
 \begin{figure}[!htbp]
 \centering
 \IfFileExists{figures/learned_keys.pdf}{\includegraphics[width=\linewidth]{figures/learned_keys}}{\placeholder{4cm}{the memory's best-supported dead-end and success keys}}
-\caption{The Blocksworld memory's dead-end key with the most evidence (top) and a success key with the most (bottom), each on one move from the source trees, drawn as in Figure~\ref{fig:localkey}; after the move, blocks take their status colour. Top: R belongs on T, so stacking T onto R inverts a goal pair with one move left. Bottom: T belongs on the table, so the move places T and uncovers M, already in place.}
+\caption{The Blocksworld memory's dead-end key with the most evidence (top) and a success key with the most (bottom), each on one move from the source trees, drawn as in Figure~\ref{fig:localkey}; after the move, blocks take their status color. Top: R belongs on T, so stacking T onto R inverts a goal pair with one move left. Bottom: T belongs on the table, so the move places T and uncovers M, already in place.}
 \label{fig:learned}
 \end{figure}
 
@@ -116,7 +116,7 @@ All comparisons in the main text are at equal expansions; Table~\ref{tab:cost} a
 \small
 \setlength{\tabcolsep}{3pt}
 \resizebox{\linewidth}{!}{\input{tables/generalization}}
-\caption{Transfer and scale: tasks solved within 30 expansions (\%) and the difference to the reference (points): cold LATS for transfer; for scale, the memory from the 300 Blocksworld train tasks with the same rules.}
+\caption{Transfer and scale: tasks solved within 30 expansions (\%) and the difference to the reference (points): cold LATS for transfer; for scale, the memory from the 300 Blocksworld train tasks with the same rules. With a growing threshold, a key needs one label per 100 source tasks (here 6) instead of 3.}
 \label{tab:generalization}
 \end{table}
 
@@ -145,7 +145,7 @@ All comparisons in the main text are at equal expansions; Table~\ref{tab:cost} a
 \section{Prompts}
 \label{app:prompts}
 
-The Blocksworld prompts of LATS, verbatim; \texttt{\{\}} fields are filled per call. The arithmetic prompts have the same structure. AutoHD as published uses the proposal prompt without reflections.
+We list the Blocksworld prompts of LATS verbatim, with \texttt{\{\}} fields filled in per call. The arithmetic prompts have the same structure. AutoHD as published uses the proposal prompt without reflections.
 
 \lstinputlisting[caption={Proposal prompt (Blocksworld).}]{tables/prompt_propose_blocksworld.txt}
 \lstinputlisting[caption={Value prompt (Blocksworld).}]{tables/prompt_value_blocksworld.txt}
@@ -155,9 +155,11 @@ The Blocksworld prompts of LATS, verbatim; \texttt{\{\}} fields are filled per c
 \section{Lifting rules}
 \label{app:rules}
 
-\paragraph{Hand-written rules.} \emph{Arithmetic}: entities are the remaining numbers and progress is how many remain. One role labels each number relative to the target $T$: equal to $T$, a fraction, negative, zero, one, a divisor of $T$, a multiple of $T$, or above or below $T$. Relations mark pairs that one operation turns into $T$ (a one-step lookahead), pairs that one operation turns into a divisor of $T$, and equal pairs. \emph{Blocksworld}: entities are the blocks and progress is the moves left. Roles: in its goal position (on its goal support, which is itself in place), \emph{ready} (misplaced, clear, and its goal spot is free and final: a one-move lookahead), clear, on the table, and goal on the table. Directed relations: on, and goal-on. The no-lookahead ablation drops the lookahead rules.
+\paragraph{Hand-written rules.} \emph{Arithmetic}: entities are the remaining numbers, and progress is how many remain. One role labels each number relative to the target $T$: equal to $T$, a fraction, negative, zero, one, a divisor of $T$, a multiple of $T$, or above or below $T$. Relations mark pairs that one operation turns into $T$ (a one-step lookahead), pairs that one operation turns into a divisor of $T$, and equal pairs. \emph{Blocksworld}: entities are the blocks, and progress is the number of moves left. The roles are in its goal position (on its goal support, which is itself in place), \emph{ready} (misplaced and clear, with its goal spot free and final: a one-move lookahead), clear, on the table, and goal on the table. The directed relations are on and goal-on. The no-lookahead ablation drops the lookahead rules.
 
-\paragraph{LLM-written rules.} The Blocksworld rules the LLM wrote and greedy selection kept for local keys, verbatim: synthesis seed 0, the pre-specified rule set, and seed 1, the best (Table~\ref{tab:synthesis}). A \texttt{role\_} or \texttt{relation\_} function that selection dropped is shown only when a kept rule calls it. Every seed measures progress by the number of blocks in their final position rather than by the moves left. Seed 0 keeps misplaced blocks, blocks above a misplaced block, and only those stacked pairs that the goal forbids; seed 1 keeps misplaced blocks and the plain on-top-of relation, so its graph, like the hand-written one, encodes every stack. Unlike the hand-written rules, neither has a one-move lookahead. In arithmetic, the kept rules mark pairs whose sum, difference or product is the target, divisor pairs, the number one, and relative size.
+\paragraph{Rule synthesis.} We run every candidate rule on 300 states sampled from the source trees and discard rules that crash, are nondeterministic or constant, hard-code goal values, or return anything other than a Boolean or one of at most 12 short labels. Greedy selection adds a rule only if it raises the selection AUC by at least 0.002. Because the AUC is computed within each progress value, a rule gains nothing from measuring how far along an episode is. Synthesis makes one LLM call (draft) per domain for Game of 24 and three for Blocksworld, keeps the draft with the best selection AUC, and then freezes its rules.
+
+\paragraph{LLM-written rules.} We list verbatim the Blocksworld rules that the LLM wrote and greedy selection kept for local keys, for synthesis seed 0, the pre-specified rule set, and seed 1, the best one (Table~\ref{tab:synthesis}). A \texttt{role\_} or \texttt{relation\_} function that selection dropped is shown only when a kept rule calls it. Every seed measures progress by the number of blocks in their final position rather than by the moves left. Seed 0 keeps misplaced blocks, blocks above a misplaced block, and only those stacked pairs that the goal forbids. Seed 1 keeps misplaced blocks and the plain on-top-of relation, so its graph, like the hand-written one, encodes every stack. Unlike the hand-written rules, neither has a one-move lookahead. In arithmetic, the kept rules mark pairs whose sum, difference, or product is the target, divisor pairs, the number one, and relative size.
 
 \lstinputlisting[language=Python, caption={LLM-written rules, Blocksworld, synthesis seed 0 (selected functions).}]{tables/rules_blocksworld_loc.py}
 \lstinputlisting[language=Python, caption={LLM-written rules, Blocksworld, synthesis seed 1 (selected functions).}]{tables/rules_blocksworld_loc_seed1.py}
@@ -166,6 +168,6 @@ The Blocksworld prompts of LATS, verbatim; \texttt{\{\}} fields are filled per c
 \section{AutoHD heuristics}
 \label{app:autohd}
 
-The Blocksworld heuristic AutoHD evolved and selected, verbatim. The arithmetic one adds to the numbers left minus one the smallest distance between the target and the result of one operation on two of them.
+We list verbatim the Blocksworld heuristic that AutoHD evolved and selected. The arithmetic heuristic is the number of numbers left minus one, plus the smallest distance between the target and the result of one operation on two of them.
 
 \lstinputlisting[language=Python, caption={AutoHD heuristic, Blocksworld.}]{tables/autohd_blocksworld.py}
