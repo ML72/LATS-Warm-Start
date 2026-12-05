@@ -17,6 +17,6 @@ We evaluate on four arithmetic puzzle suites and on Blocksworld with 24--26 bloc
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.86\textwidth]{figures/method_overview}
-\caption{Overview of \method{}. Offline, once per domain, cold LATS searches source tasks, nodes are labeled from their trees alone, lifting rules (hand-written or LLM-written) lift labeled nodes to WL keys $\phi_\ell(s,\tau)$, and the AST memory counts successes ($\mathit{pos}$) and dead ends ($\mathit{neg}$) per key. Online, each new child gets a score $m$ and pseudo-visits $n^0$ for selection, and the memory adds proposals (\S\ref{sec:method}).}
+\caption{Overview of \method{}. Offline, cold LATS searches source tasks, nodes are labeled from their trees alone, lifting rules (hand-written or LLM-written) lift labeled nodes to WL keys $\phi_\ell(s,\tau)$, and the AST memory counts successes ($\mathit{pos}$) and dead ends ($\mathit{neg}$) per key. Online, each new child gets a score $m$ and pseudo-visits $n^0$ for selection, and the memory adds proposals (\S\ref{sec:method}).}
 \label{fig:overview}
 \end{figure*}

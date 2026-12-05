@@ -1,7 +1,7 @@
 \section{Discussion}
 \label{sec:discussion}
 
-Our research question was whether the search trees that an LLM agent discards can warm-start search on new tasks. Our results suggest that they can, strongly where an abstraction makes states recur, as in arithmetic, and only weakly otherwise, as in Blocksworld with 24--26 blocks, where a heuristic inside LATS is far stronger.
+We asked whether the search trees an LLM agent discards can warm-start search on new tasks. Our results suggest they can, strongly where an abstraction makes states recur, as in arithmetic, and only weakly otherwise, as in Blocksworld, where a heuristic inside LATS is far stronger.
 
 Three findings were unexpected. First, the memory works by proposing moves that succeeded on other tasks, not by judging states or avoiding dead ends. Second, its clearest effect in Blocksworld is to order a heuristic's ties, a refinement that a hand-written rule with one more feature matches, but that the memory finds without a designer. Third, tree labels are lopsided: dead ends are labeled only when search exhausts them, which makes the memory overconfident where states do not recur, and held-out labels contain only moves that the LLM chose to propose, so they cannot tell helpful LLM-written rules from harmful ones. This suggests that rules should be validated with search in the loop.
 
