@@ -8,7 +8,7 @@
 \centering
 \small
 \input{tables/main_results}
-\caption{Tasks solved within 30 expansions (\%), mean and standard deviation over three seeds; the best entry per column is in bold. Blocksworld is the held-out split. On both Countdown suites, memories and retrieval use Game-of-24 trees; ``--'': not run.}
+\caption{Tasks solved within 30 expansions (\%), mean and SD over three seeds; best per column in bold. On both Countdown suites, memories and retrieval use Game-of-24 trees; ``--'': not run.}
 \label{tab:main}
 \end{table*}
 
@@ -16,7 +16,7 @@ Table~\ref{tab:main} shows success within 30 expansions, Table~\ref{tab:primary}
 
 \paragraph{Game of 24.} We first observe that the memory greatly improves LATS where states recur across tasks. It raises success from \nGCold\% for cold LATS to \nGMem\% (\eGMemCold{} points, $p_{\mathrm{Holm}}{=}\pGMemCold$), and a memory from only the first 10 train tasks already solves \nGMemSrcTen\% (Figure~\ref{fig:learning}, Appendix~\ref{app:results}). It also outperforms both breadth controls, trajectory RAG, and AutoHD as published (all $p_{\mathrm{Holm}}{\le}\pGMemKseven$), so its gain does not come from extra breadth or retrieved solutions alone. With LLM-written rules, the memory still helps (\nGMemLLM\%, $p_{\mathrm{Holm}}{=}\pGMemLLMCold$). The other arithmetic suites agree (exploratory). The memory raises the ToT split from \nToTCold\% to \nToTMem\%, and a Game-of-24 memory raises Countdown from \nCDCold\% to \nCDMem\%, as much as a memory from Countdown's own train trees (\nCDMemInDomain\%; Table~\ref{tab:generalization}, Appendix~\ref{app:results}). On Countdown 5--6, whose larger states recur less, the gain shrinks to \eCDLMemCold{} points.
 
-\paragraph{Held-out Blocksworld.} Here, the gain is smaller and not significant after correction: the memory solves \nBWMem\% against \nBWCold\% for cold LATS (\eBWMemCold{} points, 95\% CI \ciBWMemCold, $p_{\mathrm{Holm}}{=}\pBWMemCold$). More source tasks help only up to a point, as success rises from \nBWMemSrcTen\% with 10 source tasks to \nBWMemSrcHundred\% with 100, and a memory from all 600 train tasks solves \nBWMemMore\% (Figure~\ref{fig:learning}, Table~\ref{tab:generalization}). With the pre-specified LLM-written rules (synthesis seed 0), the memory fails, solving only \nBWMemLLM\% (\S\ref{sec:llmrules}). This suggests that the memory's benefit depends on how often abstract states recur.
+\paragraph{Held-out Blocksworld.} Here, the gain is smaller and not significant after correction: the memory solves \nBWMem\% against \nBWCold\% for cold LATS (\eBWMemCold{} points, 95\% CI \ciBWMemCold, $p_{\mathrm{Holm}}{=}\pBWMemCold$). More source tasks help only up to a point, as success rises from \nBWMemSrcTen\% with 10 source tasks to \nBWMemSrcHundred\% with 100, and a memory from all 600 train tasks solves \nBWMemMore\% (Figure~\ref{fig:learning}, Table~\ref{tab:generalization}). With the pre-specified LLM-written rules (synthesis seed 0), the memory fails, solving only \nBWMemLLM\% (\S\ref{sec:llmrules}).
 
 \begin{table}[t]
 \centering
@@ -32,7 +32,7 @@ Table~\ref{tab:main} shows success within 30 expansions, Table~\ref{tab:primary}
 \small
 \setlength{\tabcolsep}{3pt}
 \input{tables/ablations}
-\caption{Ablations: tasks solved within 30 expansions (\%), mean over three seeds, and the difference to the full memory (points). Blocksworld is the held-out split.}
+\caption{Ablations: tasks solved within 30 expansions (\%), mean over three seeds, and the difference to the full memory (points).}
 \label{tab:ablations}
 \end{table}
 
@@ -56,7 +56,7 @@ However, the memory still adds to a heuristic by breaking its ties. With the goa
 \small
 \setlength{\tabcolsep}{3pt}
 \resizebox{\linewidth}{!}{\input{tables/mechanism}}
-\caption{Mechanism, on states of cold LATS test trees, against the exact oracle. Dead-end AUC: how well a scorer ranks solvable states above dead ends, averaged within progress values. Last block: at solvable states that cold search expanded; the memory's own proposals (at 500 of them) skip the LLM's.}
+\caption{Mechanism, on states of cold LATS test trees, against the exact oracle (dead-end AUC: \S\ref{sec:mechanism}). Last block: at solvable states that cold search expanded; the memory's own proposals (at 500) skip the LLM's.}
 \label{tab:mechanism}
 \end{table}
 
